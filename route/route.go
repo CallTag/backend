@@ -25,8 +25,8 @@ func URL(w http.ResponseWriter, r *http.Request) {
 		controller.AdminRoute(w, r)
 		return
 	}
+	helper.ApplyCORS(w, r)
 	if r.Method == http.MethodOptions {
-		helper.SetCORS(w)
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}

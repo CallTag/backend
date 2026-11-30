@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -17,9 +18,36 @@ const MaxBodyBytes = 16 * 1024
 // ErrBodyTooLarge dikembalikan saat ukuran request body melebihi MaxBodyBytes.
 var ErrBodyTooLarge = errors.New("ukuran payload request melebihi batas maksimal 16 KB")
 
-// SetCORS mengatur header CORS agar API dapat diakses oleh aplikasi mobile, apidocs, dan calltag.github.io.
+// ApplyCORS mengatur header CORS berdasarkan request Origin dan env CORS_ALLOWED_ORIGINS.
+// Jika CORS_ALLOWED_ORIGINS kosong (mode pengembangan), wildcard "*" digunakan agar klien lokal tetap lancar.
+// Jika CORS_ALLOWED_ORIGINS diisi (dipisah koma), hanya origin yang cocok persis yang diizinkan.
+func ApplyCORS(w http.ResponseWriter, r *http.Request) {
+	allowedRaw := strings.TrimSpace(os.Getenv("CORS_ALLOWED_ORIGINS"))
+	if allowedRaw == "" {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+	} else {
+		w.Header().Add("Vary", "Origin")
+		origin := strings.TrimRight(strings.TrimSpace(r.Header.Get("Origin")), "/")
+		if origin != "" {
+			for _, token := range strings.Split(allowedRaw, ",") {
+				cand := strings.TrimRight(strings.TrimSpace(token), "/")
+				if cand != "" && strings.EqualFold(cand, origin) {
+					w.Header().Set("Access-Control-Allow-Origin", origin)
+					break
+				}
+			}
+		}
+	}
+	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Device-Id, Idempotency-Key, X-Tracking-Token")
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+}
+
+// SetCORS mengatur header CORS standar tanpa menimpa kebijakan allowlist CORS_ALLOWED_ORIGINS.
 func SetCORS(w http.ResponseWriter) {
-	w.Header().Set("Access-Control-Allow-Origin", "*")
+	if strings.TrimSpace(os.Getenv("CORS_ALLOWED_ORIGINS")) == "" && w.Header().Get("Access-Control-Allow-Origin") == "" {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+	}
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Device-Id, Idempotency-Key, X-Tracking-Token")
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

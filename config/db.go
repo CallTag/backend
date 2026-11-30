@@ -748,6 +748,33 @@ func resolveReporterDedupSubjectHashMemLocked(reporterID string) string {
 	return ""
 }
 
+// HasIdempotentReport memeriksa apakah idempotencyKey milik reporterUserID sudah tercatat
+// agar retry idempoten tidak diblokir lebih awal sebelum pengecekan di CreateReportWithEvidence.
+func HasIdempotentReport(ctx context.Context, reporterUserID, idempotencyKey string) bool {
+	idempotencyKey = strings.TrimSpace(idempotencyKey)
+	if reporterUserID == "" || idempotencyKey == "" {
+		return false
+	}
+	if MongoConnected && MongoDB != nil {
+		err := MongoDB.Collection(ColSpamReports).FindOne(
+			ctx,
+			bson.M{"reporter_user_id": reporterUserID, "idempotency_key": idempotencyKey},
+			options.FindOne().SetProjection(bson.M{"_id": 1}),
+		).Err()
+		return err == nil
+	}
+	memMu.Lock()
+	defer memMu.Unlock()
+	for _, list := range memSpamReports {
+		for _, r := range list {
+			if r.ReporterUserID == reporterUserID && r.IdempotencyKey == idempotencyKey {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // CreateReportWithEvidence accepts a normalized JPEG and saves it only on first submission.
 func CreateReportWithEvidence(ctx context.Context, report model.SpamReport, idempotencyKey string, evidenceJPEG []byte) (*model.SpamReport, model.PhoneTag, bool, error) {
 	now := time.Now().UTC()

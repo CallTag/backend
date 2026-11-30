@@ -10,6 +10,7 @@ import (
 	"image/jpeg"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -383,5 +384,93 @@ func TestP2_MongoStaffManagementAndPhoneOverride(t *testing.T) {
 	}, map[string]string{"X-CSRF-Token": adminCSRF, "Origin": "http://localhost:8080"}, adminCookie)
 	if patchRec.Code != http.StatusOK {
 		t.Fatalf("PATCH /api/v1/admin/staff/{id} MongoDB gagal: %d %s", patchRec.Code, patchRec.Body.String())
+	}
+}
+
+func TestP3_CorsAllowlistEnforcement(t *testing.T) {
+	initQATestStorage(t, "calltag_qa_p3_cors")
+
+	// Default tanpa CORS_ALLOWED_ORIGINS -> wildcard *
+	t.Setenv("CORS_ALLOWED_ORIGINS", "")
+	recDefault := doJSONRoute(http.MethodGet, "/health", nil, map[string]string{"Origin": "https://anything.example"})
+	if got := recDefault.Header().Get("Access-Control-Allow-Origin"); got != "*" {
+		t.Fatalf("default CORS diharapkan *, dapat %q", got)
+	}
+
+	// Dengan CORS_ALLOWED_ORIGINS -> hanya izinkan origin cocok
+	t.Setenv("CORS_ALLOWED_ORIGINS", "https://calltag.github.io, https://docs.calltag.id")
+	recAllowed := doJSONRoute(http.MethodGet, "/health", nil, map[string]string{"Origin": "https://calltag.github.io"})
+	if got := recAllowed.Header().Get("Access-Control-Allow-Origin"); got != "https://calltag.github.io" {
+		t.Fatalf("origin diizinkan gagal cocok: %q", got)
+	}
+	if !strings.Contains(recAllowed.Header().Get("Vary"), "Origin") {
+		t.Fatalf("Vary: Origin wajib dipasang saat CORS allowlist aktif, dapat %q", recAllowed.Header().Get("Vary"))
+	}
+
+	recBlocked := doJSONRoute(http.MethodGet, "/health", nil, map[string]string{"Origin": "https://evil.example"})
+	if got := recBlocked.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Fatalf("origin tidak terdaftar tidak boleh diberi Access-Control-Allow-Origin, dapat %q", got)
+	}
+}
+
+func TestP3_ReportQuotaRejectsBeforeEvidenceDecode(t *testing.T) {
+	initQATestStorage(t, "calltag_qa_p3_quota_order")
+	reg := doJSONRoute(http.MethodPost, "/api/v1/auth/device", map[string]string{
+		"install_id":   "inst-p3-quota-order",
+		"display_name": "Quota Order Tester",
+	}, nil)
+	if reg.Code != http.StatusOK {
+		t.Fatalf("auth device gagal: %d %s", reg.Code, reg.Body.String())
+	}
+	var env map[string]any
+	_ = json.Unmarshal(reg.Body.Bytes(), &env)
+	tok := env["data"].(map[string]any)["token"].(string)
+
+	// Habiskan kuota 3 laporan per 5 menit
+	for i := 1; i <= 3; i++ {
+		rec := doJSONRoute(http.MethodPost, "/api/v1/reports", map[string]string{
+			"phone":         "08137777000" + string(rune('0'+i)),
+			"category_code": "TELEMARKETING",
+			"custom_tag":    "Spam Uji",
+		}, map[string]string{"Authorization": "Bearer " + tok})
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("laporan #%d gagal: %d %s", i, rec.Code, rec.Body.String())
+		}
+	}
+
+	// Laporan ke-4 mengirim evidence_image rusak: harus ditolak 429 (kuota) SEBELUM decode JPEG (bukan 400).
+	rec4 := doJSONRoute(http.MethodPost, "/api/v1/reports", map[string]string{
+		"phone":          "081377770009",
+		"category_code":  "TELEMARKETING",
+		"custom_tag":     "Spam Uji 4",
+		"evidence_image": "!!!bukan-base64-jpeg!!!",
+	}, map[string]string{"Authorization": "Bearer " + tok})
+	if rec4.Code != http.StatusTooManyRequests {
+		t.Fatalf("laporan ke-4 saat kuota habis harus ditolak 429 sebelum decode JPEG, dapat %d: %s", rec4.Code, rec4.Body.String())
+	}
+}
+
+func TestP3_GuestDisputeIPRateLimitBlocksRotatingDeviceIds(t *testing.T) {
+	initQATestStorage(t, "calltag_qa_p3_guest_dispute_ip")
+	for i := 0; i < 15; i++ {
+		phone := "08138888" + strings.Repeat("0", 4-len(strconv.Itoa(i))) + strconv.Itoa(i)
+		rec := doJSONRoute(http.MethodPost, "/api/v1/disputes", map[string]string{
+			"phone":      phone,
+			"owner_name": "Pemilik Tamu",
+			"reason":     "Uji batas IP sanggahan tamu",
+		}, map[string]string{"X-Device-Id": "rotating-guest-" + strconv.Itoa(i)})
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("sanggahan tamu #%d gagal: %d %s", i+1, rec.Code, rec.Body.String())
+		}
+	}
+
+	// Permintaan ke-16 dengan X-Device-Id baru dari IP sama wajib ditolak 429.
+	rec16 := doJSONRoute(http.MethodPost, "/api/v1/disputes", map[string]string{
+		"phone":      "081388889999",
+		"owner_name": "Pemilik Tamu Flood",
+		"reason":     "Flood via rotasi X-Device-Id",
+	}, map[string]string{"X-Device-Id": "rotating-guest-flood"})
+	if rec16.Code != http.StatusTooManyRequests {
+		t.Fatalf("flood sanggahan tamu dengan X-Device-Id acak wajib diblokir 429, dapat %d: %s", rec16.Code, rec16.Body.String())
 	}
 }

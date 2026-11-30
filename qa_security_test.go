@@ -25,6 +25,7 @@ func initQATestStorage(t *testing.T, dbName string) bool {
 	t.Helper()
 	config.ResetMemoryForTest()
 	controller.ResetStaffLoginLimiterForTest()
+	controller.ResetGuestDisputeLimiterForTest()
 	t.Setenv("APP_ENV", "dev")
 	t.Setenv("STAFF_ALLOW_MEMORY", "true")
 	t.Setenv("JWT_SECRET", "0123456789abcdef0123456789abcdef0123456789abcdef")
@@ -379,6 +380,7 @@ func TestQA_K03_DisputeAndCasePersistAcrossRestartMongo(t *testing.T) {
 	}
 	config.ResetMemoryForTest()
 	controller.ResetStaffLoginLimiterForTest()
+	controller.ResetGuestDisputeLimiterForTest()
 	config.InitDatabase()
 	if !config.MongoConnected || config.MongoDB == nil {
 		t.Fatal("Re-koneksi MongoDB setelah restart simulasi gagal")

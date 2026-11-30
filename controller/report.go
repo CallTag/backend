@@ -5,9 +5,9 @@ import (
 	"crypto/hmac"
 	"errors"
 	"log"
-	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -15,6 +15,63 @@ import (
 	"github.com/CallTag/backend/helper"
 	"github.com/CallTag/backend/model"
 )
+
+type guestDisputeWindow struct {
+	Start time.Time
+	Count int
+}
+
+var (
+	guestDisputeMu      sync.Mutex
+	guestDisputeWindows = map[string]guestDisputeWindow{}
+)
+
+const (
+	guestDisputeMaxPerWindow  = 15
+	guestDisputeWindowDur     = 15 * time.Minute
+	guestDisputeMaxMapEntries = 10000
+)
+
+func ResetGuestDisputeLimiterForTest() {
+	guestDisputeMu.Lock()
+	defer guestDisputeMu.Unlock()
+	guestDisputeWindows = map[string]guestDisputeWindow{}
+}
+
+func allowGuestDisputeIP(r *http.Request, now time.Time) bool {
+	ip := staffClientIP(r)
+	guestDisputeMu.Lock()
+	defer guestDisputeMu.Unlock()
+	for k, v := range guestDisputeWindows {
+		if !now.Before(v.Start.Add(guestDisputeWindowDur)) {
+			delete(guestDisputeWindows, k)
+		}
+	}
+	win, exists := guestDisputeWindows[ip]
+	if !exists && len(guestDisputeWindows) >= guestDisputeMaxMapEntries {
+		var oldestKey string
+		var oldestTime time.Time
+		for k, v := range guestDisputeWindows {
+			if oldestKey == "" || v.Start.Before(oldestTime) {
+				oldestKey = k
+				oldestTime = v.Start
+			}
+		}
+		if oldestKey != "" {
+			delete(guestDisputeWindows, oldestKey)
+		}
+	}
+	if !exists || !now.Before(win.Start.Add(guestDisputeWindowDur)) {
+		guestDisputeWindows[ip] = guestDisputeWindow{Start: now, Count: 1}
+		return true
+	}
+	if win.Count >= guestDisputeMaxPerWindow {
+		return false
+	}
+	win.Count++
+	guestDisputeWindows[ip] = win
+	return true
+}
 
 // SubmitReport menangani POST /api/v1/reports untuk mengirim laporan spam/scam & tag nama baru.
 func SubmitReport(w http.ResponseWriter, r *http.Request) {
@@ -141,6 +198,15 @@ func SubmitReport(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Cek kuota pelapor sebelum menjalankan decode JPEG bukti untuk mencegah pemborosan CPU/RAM.
+	if strings.TrimSpace(req.EvidenceImage) != "" && !config.HasIdempotentReport(ctx, claims.UserID, idemKey) {
+		if quota, qErr := config.GetUserQuotaRemaining(ctx, claims.UserID); qErr == nil &&
+			(quota.Reports5mRemaining <= 0 || quota.Reports24hRemaining <= 0) {
+			w.Header().Set("Retry-After", "300")
+			helper.WriteError(w, http.StatusTooManyRequests, "Batas kuota pelaporan terlampaui (maksimal 3 laporan per 5 menit atau 10 laporan per 24 jam)")
+			return
+		}
+	}
 	evidence, err := normalizeReportEvidence(req.EvidenceImage)
 	if err != nil {
 		status := http.StatusBadRequest
@@ -226,14 +292,14 @@ func SubmitDispute(w http.ResponseWriter, r *http.Request) {
 	if isAuth && claims != nil {
 		submitterID = "user:" + claims.UserID
 	} else {
+		if !allowGuestDisputeIP(r, time.Now().UTC()) {
+			w.Header().Set("Retry-After", "900")
+			helper.WriteError(w, http.StatusTooManyRequests, "Terlalu banyak pengajuan sanggahan dari jaringan ini. Coba lagi dalam 15 menit atau masuk akun CallTag.")
+			return
+		}
 		guestSeed := strings.TrimSpace(r.Header.Get("X-Device-Id"))
 		if guestSeed == "" {
-			host, _, splitErr := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
-			if splitErr == nil && host != "" {
-				guestSeed = host
-			} else {
-				guestSeed = strings.TrimSpace(r.RemoteAddr)
-			}
+			guestSeed = staffClientIP(r)
 		}
 		submitterID = "guest:" + helper.HashIdentity(guestSeed)
 	}
