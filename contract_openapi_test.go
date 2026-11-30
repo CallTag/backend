@@ -346,7 +346,11 @@ func TestQA_T602_OpenAPIContractParity(t *testing.T) {
 		{"sync_changes", "/api/v1/sync/changes", http.MethodGet, "/api/v1/sync/changes?limit=50", nil, nil, http.StatusOK},
 		{"stats_public", "/api/v1/stats/public", http.MethodGet, "/api/v1/stats/public", nil, nil, http.StatusOK},
 		{"admin_session", "/api/v1/admin/auth/session", http.MethodGet, "/api/v1/admin/auth/session", nil, []*http.Cookie{adminCookie}, http.StatusOK},
+		{"admin_staff", "/api/v1/admin/staff", http.MethodGet, "/api/v1/admin/staff", nil, []*http.Cookie{adminCookie}, http.StatusOK},
+		{"admin_cases", "/api/v1/admin/cases", http.MethodGet, "/api/v1/admin/cases?status=ACTIVE&type=DISPUTE&limit=1", nil, []*http.Cookie{adminCookie}, http.StatusOK},
+		{"admin_cases_danger", "/api/v1/admin/cases", http.MethodGet, "/api/v1/admin/cases?status=ACTIVE&type=DANGER_REVIEW&limit=1", nil, []*http.Cookie{adminCookie}, http.StatusOK},
 		{"admin_audit", "/api/v1/admin/audit", http.MethodGet, "/api/v1/admin/audit?limit=10", nil, []*http.Cookie{adminCookie}, http.StatusOK},
+		{"admin_case_detail", "/api/v1/admin/cases/{id}", http.MethodGet, "/api/v1/admin/cases/" + disputeID, nil, []*http.Cookie{adminCookie}, http.StatusOK},
 		{"admin_verified", "/api/v1/admin/verified-numbers", http.MethodGet, "/api/v1/admin/verified-numbers", nil, []*http.Cookie{adminCookie}, http.StatusOK},
 	}
 
@@ -375,7 +379,12 @@ func TestQA_T602_OpenAPIContractParity(t *testing.T) {
 			appJSON, _ := content["application/json"].(map[string]any)
 			respSchema, _ := appJSON["schema"].(map[string]any)
 			if respSchema != nil {
-				validateValueAgainstOpenAPI(t, doc, tc.name+".data", respSchema, payload["data"])
+				props, _ := respSchema["properties"].(map[string]any)
+				if props["success"] != nil && props["data"] != nil {
+					validateValueAgainstOpenAPI(t, doc, tc.name, respSchema, payload)
+				} else {
+					validateValueAgainstOpenAPI(t, doc, tc.name+".data", respSchema, payload["data"])
+				}
 			}
 		})
 	}

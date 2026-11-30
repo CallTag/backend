@@ -194,7 +194,7 @@ func TestQA_K01_ElevenReportersGateWithoutModerator(t *testing.T) {
 	_ = json.Unmarshal(recCases.Body.Bytes(), &queue)
 	var targetCase *model.ModerationCase
 	for i := range queue.Data.Items {
-		if queue.Data.Items[i].PhoneE164 == targetE164 {
+		if queue.Data.Items[i].PhoneE164 == targetE164 && queue.Data.Items[i].DangerReview {
 			targetCase = &queue.Data.Items[i]
 			break
 		}
@@ -224,9 +224,11 @@ func TestQA_K01_ElevenReportersGateWithoutModerator(t *testing.T) {
 	}
 
 	recDec := doJSONRoute(http.MethodPatch, "/api/v1/admin/cases/"+targetCase.DisputeID, map[string]any{
-		"version": targetCase.Version,
-		"action":  "CONFIRM_DANGER",
-		"reason":  "Terverifikasi 11 pelapor mengirim APK phishing identik",
+		"version":             targetCase.Version,
+		"action":              "CONFIRM_DANGER",
+		"reason":              "Nomor memenuhi kriteria bahaya penipuan",
+		"verification_source": "STAFF_VERIFICATION",
+		"verification_notes":  "Pemeriksaan staf menemukan pesan dari nomor ini yang meminta pemasangan APK dengan menyamar sebagai kurir.",
 	}, map[string]string{
 		"X-CSRF-Token": modCSRF,
 	}, modCookie)

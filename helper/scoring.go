@@ -272,7 +272,10 @@ func AggregatePhoneTagWithTime(existing *model.PhoneTag, reports []model.SpamRep
 			tagMap[tagClean]++
 		}
 
-		reporterKey := rep.ReporterUserID
+		reporterKey := rep.DedupSubjectHash
+		if reporterKey == "" {
+			reporterKey = rep.ReporterUserID
+		}
 		if reporterKey == "" {
 			reporterKey = rep.ID.Hex()
 		}
@@ -397,6 +400,9 @@ func AggregatePhoneTagWithTime(existing *model.PhoneTag, reports []model.SpamRep
 		LastActivityAt:           lastAt,
 		ExpiresAt:                expiresAt,
 		UpdatedAt:                now,
+	}
+	if existing != nil && isModeratorConfirmed {
+		result.ModeratorConfirmedAt = existing.ModeratorConfirmedAt
 	}
 	if existing != nil && !existing.ID.IsZero() {
 		result.ID = existing.ID

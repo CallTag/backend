@@ -1,0 +1,67 @@
+name: Backend CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Go Vet, Race Tests & Adminweb Check
+    runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout backend
+        uses: actions/checkout@v4
+        with:
+          path: backend
+
+      - name: Checkout apidocs (for OpenAPI parity test)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/apidocs
+          path: apidocs
+        continue-on-error: true
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Setup Node.js (adminweb syntax check)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify adminweb JS syntax and DOM safety
+        working-directory: backend
+        run: |
+          node --check controller/adminweb/admin.js
+          ! grep -nE 'innerHTML|outerHTML|insertAdjacentHTML|eval\(' controller/adminweb/admin.js
+
+      - name: Run go vet and race tests against MongoDB
+        working-directory: backend
+        env:
+          CALLTAG_TEST_MONGO_URI: mongodb://127.0.0.1:27017
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
+

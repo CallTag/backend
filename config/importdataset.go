@@ -85,7 +85,7 @@ func importDatasetReport(ctx context.Context, row dataset.Record) (bool, error) 
 			var pending struct {
 				Pending bool `bson:"dataset_sync_pending"`
 			}
-			if err := col.FindOne(ctx, filter).Decode(&pending); err != nil {
+			if err := col.FindOne(ctx, filter, options.FindOne().SetProjection(bson.M{"dataset_sync_pending": 1, "_id": 0})).Decode(&pending); err != nil {
 				return false, err
 			}
 			if !pending.Pending {

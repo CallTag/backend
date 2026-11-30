@@ -115,6 +115,11 @@ func LookupPhone(w http.ResponseWriter, r *http.Request) {
 
 	// Status verifikasi selalu mengikuti bukti aktif, bukan flag agregat yang dapat usang.
 	resp.IsWhitelistedVerified = verified != nil
+	resp.PendingDangerReview = verified == nil && pt.PendingDangerReview && pt.ReputationLevel == model.ReputationSpam
+	resp.ModeratorConfirmedDanger = verified == nil && pt.ModeratorConfirmedDanger && pt.ReputationLevel == model.ReputationDangerScam
+	if resp.ModeratorConfirmedDanger {
+		resp.ModeratorConfirmedAt = pt.ModeratorConfirmedAt
+	}
 	if verified != nil {
 		resp.VerifiedLabel = verified.Kind
 		resp.VerifiedSourceURL = verified.SourceURL

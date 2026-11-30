@@ -61,7 +61,10 @@ func EnsureStaffIndexes(ctx context.Context) error {
 			return err
 		}
 	}
-	_, err := MongoDB.Collection(ColStaffSessions).Indexes().CreateOne(ctx, mongo.IndexModel{Keys: bson.D{{Key: "expires_at", Value: 1}}, Options: options.Index().SetExpireAfterSeconds(0)})
+	_, err := MongoDB.Collection(ColStaffSessions).Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{Keys: bson.D{{Key: "expires_at", Value: 1}}, Options: options.Index().SetExpireAfterSeconds(0)},
+		{Keys: bson.D{{Key: "staff_id", Value: 1}}, Options: options.Index().SetName("idx_staff_sessions_staff_id")},
+	})
 	return err
 }
 
@@ -261,5 +264,320 @@ func RevokeStaffSession(ctx context.Context, raw string) error {
 	staffMu.Lock()
 	defer staffMu.Unlock()
 	delete(staffSessions, hash)
+	return nil
+}
+
+var (
+	ErrStaffNotFound   = errors.New("akun staf tidak ditemukan")
+	ErrStaffExists     = errors.New("username staf sudah terdaftar")
+	ErrLastActiveAdmin = errors.New("minimal harus ada satu akun ADMIN aktif")
+	ErrStaffSelfLock   = errors.New("tidak dapat menonaktifkan akun sendiri")
+	ErrStaffBadInput   = errors.New("data akun staf tidak valid")
+)
+
+func RevokeAllStaffSessions(ctx context.Context, staffID string) error {
+	if err := staffStorageReady(); err != nil {
+		return err
+	}
+	if MongoConnected && MongoDB != nil {
+		_, err := MongoDB.Collection(ColStaffSessions).DeleteMany(ctx, bson.M{"staff_id": staffID})
+		return err
+	}
+	staffMu.Lock()
+	defer staffMu.Unlock()
+	for hash, sess := range staffSessions {
+		if sess.StaffID == staffID {
+			delete(staffSessions, hash)
+		}
+	}
+	return nil
+}
+
+func ListStaff(ctx context.Context) ([]model.StaffSummary, error) {
+	if err := staffStorageReady(); err != nil {
+		return nil, err
+	}
+	out := make([]model.StaffSummary, 0)
+	if MongoConnected && MongoDB != nil {
+		cur, err := MongoDB.Collection(ColStaff).Find(ctx, bson.M{}, options.Find().SetSort(bson.D{{Key: "username", Value: 1}}))
+		if err != nil {
+			return nil, err
+		}
+		defer cur.Close(ctx)
+		for cur.Next(ctx) {
+			var s model.Staff
+			if err := cur.Decode(&s); err != nil {
+				return nil, err
+			}
+			out = append(out, model.StaffSummary{ID: s.ID, Username: s.Username, Role: s.Role, Active: s.Active})
+		}
+		return out, cur.Err()
+	}
+	staffMu.Lock()
+	defer staffMu.Unlock()
+	for _, s := range staffAccounts {
+		out = append(out, model.StaffSummary{ID: s.ID, Username: s.Username, Role: s.Role, Active: s.Active})
+	}
+	for i := 0; i < len(out); i++ {
+		for j := i + 1; j < len(out); j++ {
+			if out[j].Username < out[i].Username {
+				out[i], out[j] = out[j], out[i]
+			}
+		}
+	}
+	return out, nil
+}
+
+func CreateStaffWithGeneratedTOTP(ctx context.Context, username, password, role string) (model.StaffProvisionResponse, error) {
+	if err := staffStorageReady(); err != nil {
+		return model.StaffProvisionResponse{}, err
+	}
+	username = NormalizeStaffUsername(username)
+	if !staffUsernamePattern.MatchString(username) {
+		return model.StaffProvisionResponse{}, ErrStaffBadInput
+	}
+	role = helper.NormalizeStaffRole(role)
+	if role != "ADMIN" && role != "MOD" {
+		return model.StaffProvisionResponse{}, ErrStaffBadInput
+	}
+	if len(password) < 12 || len(password) > 72 {
+		return model.StaffProvisionResponse{}, ErrStaffBadInput
+	}
+	secret, err := helper.GenerateStaffTOTPSecret()
+	if err != nil {
+		return model.StaffProvisionResponse{}, err
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), 12)
+	if err != nil {
+		return model.StaffProvisionResponse{}, err
+	}
+	id, err := helper.StaffRandomToken()
+	if err != nil {
+		return model.StaffProvisionResponse{}, err
+	}
+	staff := model.Staff{ID: id, Username: username, Role: role, PasswordHash: string(hash), TOTPSecret: secret, LastTOTPStep: -1, Active: true}
+	if MongoConnected && MongoDB != nil {
+		if _, err := MongoDB.Collection(ColStaff).InsertOne(ctx, staff); err != nil {
+			if mongo.IsDuplicateKeyError(err) {
+				return model.StaffProvisionResponse{}, ErrStaffExists
+			}
+			return model.StaffProvisionResponse{}, err
+		}
+	} else {
+		staffMu.Lock()
+		if _, ok := staffAccounts[username]; ok {
+			staffMu.Unlock()
+			return model.StaffProvisionResponse{}, ErrStaffExists
+		}
+		staffAccounts[username] = staff
+		staffMu.Unlock()
+	}
+	return model.StaffProvisionResponse{
+		StaffSummary: model.StaffSummary{ID: staff.ID, Username: staff.Username, Role: staff.Role, Active: staff.Active},
+		TOTPSecret:   secret,
+		OTPAuthURI:   helper.StaffTOTPAuthURI(staff.Username, secret),
+	}, nil
+}
+
+func UpdateStaffAccount(ctx context.Context, targetID, actorID string, newRole *string, newActive *bool) (model.StaffSummary, error) {
+	if err := staffStorageReady(); err != nil {
+		return model.StaffSummary{}, err
+	}
+	if newRole == nil && newActive == nil {
+		return model.StaffSummary{}, ErrStaffBadInput
+	}
+	var desiredRole string
+	if newRole != nil {
+		desiredRole = helper.NormalizeStaffRole(*newRole)
+		if desiredRole != "ADMIN" && desiredRole != "MOD" {
+			return model.StaffSummary{}, ErrStaffBadInput
+		}
+	}
+	if newActive != nil && !*newActive && targetID == actorID {
+		return model.StaffSummary{}, ErrStaffSelfLock
+	}
+
+	if MongoConnected && MongoDB != nil {
+		col := MongoDB.Collection(ColStaff)
+		var target model.Staff
+		if err := col.FindOne(ctx, bson.M{"_id": targetID}).Decode(&target); err != nil {
+			if errors.Is(err, mongo.ErrNoDocuments) {
+				return model.StaffSummary{}, ErrStaffNotFound
+			}
+			return model.StaffSummary{}, err
+		}
+		nextRole := target.Role
+		if newRole != nil {
+			nextRole = desiredRole
+		}
+		nextActive := target.Active
+		if newActive != nil {
+			nextActive = *newActive
+		}
+		// Penjaga last-admin: jangan biarkan jumlah ADMIN aktif turun menjadi 0.
+		if target.Role == "ADMIN" && target.Active && (nextRole != "ADMIN" || !nextActive) {
+			activeAdmins, err := col.CountDocuments(ctx, bson.M{"role": "ADMIN", "active": true})
+			if err != nil {
+				return model.StaffSummary{}, err
+			}
+			if activeAdmins <= 1 {
+				return model.StaffSummary{}, ErrLastActiveAdmin
+			}
+		}
+		if _, err := col.UpdateOne(ctx, bson.M{"_id": targetID}, bson.M{"$set": bson.M{"role": nextRole, "active": nextActive}}); err != nil {
+			return model.StaffSummary{}, err
+		}
+		if !nextActive || nextRole != target.Role {
+			_ = RevokeAllStaffSessions(ctx, targetID)
+		}
+		return model.StaffSummary{ID: target.ID, Username: target.Username, Role: nextRole, Active: nextActive}, nil
+	}
+
+	staffMu.Lock()
+	var targetKey string
+	var target model.Staff
+	activeAdmins := 0
+	for k, s := range staffAccounts {
+		if s.Role == "ADMIN" && s.Active {
+			activeAdmins++
+		}
+		if s.ID == targetID {
+			targetKey = k
+			target = s
+		}
+	}
+	if targetKey == "" {
+		staffMu.Unlock()
+		return model.StaffSummary{}, ErrStaffNotFound
+	}
+	nextRole := target.Role
+	if newRole != nil {
+		nextRole = desiredRole
+	}
+	nextActive := target.Active
+	if newActive != nil {
+		nextActive = *newActive
+	}
+	if target.Role == "ADMIN" && target.Active && (nextRole != "ADMIN" || !nextActive) && activeAdmins <= 1 {
+		staffMu.Unlock()
+		return model.StaffSummary{}, ErrLastActiveAdmin
+	}
+	target.Role = nextRole
+	target.Active = nextActive
+	staffAccounts[targetKey] = target
+	if !nextActive || nextRole != target.Role {
+		for hash, sess := range staffSessions {
+			if sess.StaffID == targetID {
+				delete(staffSessions, hash)
+			}
+		}
+	}
+	staffMu.Unlock()
+	return model.StaffSummary{ID: target.ID, Username: target.Username, Role: target.Role, Active: target.Active}, nil
+}
+
+func ResetStaffTOTP(ctx context.Context, targetID string) (model.StaffProvisionResponse, error) {
+	if err := staffStorageReady(); err != nil {
+		return model.StaffProvisionResponse{}, err
+	}
+	secret, err := helper.GenerateStaffTOTPSecret()
+	if err != nil {
+		return model.StaffProvisionResponse{}, err
+	}
+	if MongoConnected && MongoDB != nil {
+		col := MongoDB.Collection(ColStaff)
+		var target model.Staff
+		if err := col.FindOne(ctx, bson.M{"_id": targetID}).Decode(&target); err != nil {
+			if errors.Is(err, mongo.ErrNoDocuments) {
+				return model.StaffProvisionResponse{}, ErrStaffNotFound
+			}
+			return model.StaffProvisionResponse{}, err
+		}
+		if _, err := col.UpdateOne(ctx, bson.M{"_id": targetID}, bson.M{"$set": bson.M{"totp_secret": secret, "last_totp_step": int64(-1)}}); err != nil {
+			return model.StaffProvisionResponse{}, err
+		}
+		_ = RevokeAllStaffSessions(ctx, targetID)
+		return model.StaffProvisionResponse{
+			StaffSummary: model.StaffSummary{ID: target.ID, Username: target.Username, Role: target.Role, Active: target.Active},
+			TOTPSecret:   secret,
+			OTPAuthURI:   helper.StaffTOTPAuthURI(target.Username, secret),
+		}, nil
+	}
+	staffMu.Lock()
+	var targetKey string
+	var target model.Staff
+	for k, s := range staffAccounts {
+		if s.ID == targetID {
+			targetKey = k
+			target = s
+			break
+		}
+	}
+	if targetKey == "" {
+		staffMu.Unlock()
+		return model.StaffProvisionResponse{}, ErrStaffNotFound
+	}
+	target.TOTPSecret = secret
+	target.LastTOTPStep = -1
+	staffAccounts[targetKey] = target
+	for hash, sess := range staffSessions {
+		if sess.StaffID == targetID {
+			delete(staffSessions, hash)
+		}
+	}
+	staffMu.Unlock()
+	return model.StaffProvisionResponse{
+		StaffSummary: model.StaffSummary{ID: target.ID, Username: target.Username, Role: target.Role, Active: target.Active},
+		TOTPSecret:   secret,
+		OTPAuthURI:   helper.StaffTOTPAuthURI(target.Username, secret),
+	}, nil
+}
+
+func ChangeStaffPassword(ctx context.Context, staffID, oldPassword, newPassword string) error {
+	if err := staffStorageReady(); err != nil {
+		return err
+	}
+	if len(newPassword) < 12 || len(newPassword) > 72 {
+		return ErrStaffBadInput
+	}
+	if MongoConnected && MongoDB != nil {
+		col := MongoDB.Collection(ColStaff)
+		var target model.Staff
+		if err := col.FindOne(ctx, bson.M{"_id": staffID, "active": true}).Decode(&target); err != nil {
+			return ErrStaffAuth
+		}
+		if err := bcrypt.CompareHashAndPassword([]byte(target.PasswordHash), []byte(oldPassword)); err != nil {
+			return ErrStaffAuth
+		}
+		hash, err := bcrypt.GenerateFromPassword([]byte(newPassword), 12)
+		if err != nil {
+			return err
+		}
+		_, err = col.UpdateOne(ctx, bson.M{"_id": staffID}, bson.M{"$set": bson.M{"password_hash": string(hash)}})
+		return err
+	}
+	staffMu.Lock()
+	defer staffMu.Unlock()
+	var targetKey string
+	var target model.Staff
+	for k, s := range staffAccounts {
+		if s.ID == staffID && s.Active {
+			targetKey = k
+			target = s
+			break
+		}
+	}
+	if targetKey == "" {
+		return ErrStaffAuth
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(target.PasswordHash), []byte(oldPassword)); err != nil {
+		return ErrStaffAuth
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(newPassword), 12)
+	if err != nil {
+		return err
+	}
+	target.PasswordHash = string(hash)
+	staffAccounts[targetKey] = target
 	return nil
 }

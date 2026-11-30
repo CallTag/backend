@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func AdminCases(w http.ResponseWriter, r *http.Request) {
@@ -30,20 +31,41 @@ func AdminCases(w http.ResponseWriter, r *http.Request) {
 				adminCaseError(w, err)
 				return
 			}
-			out.Reports = reportsForStaff(out.Reports)
+			out.Audit, err = config.ListAdminCaseAudit(r.Context(), out.Case.DisputeID)
+			if err != nil {
+				adminCaseError(w, err)
+				return
+			}
 			helper.WriteSuccess(w, 200, "Case detail", out)
 			return
 		}
-		limit := 100
-		if raw := r.URL.Query().Get("limit"); raw != "" {
+		params := r.URL.Query()
+		filter := config.AdminCaseFilter{Status: strings.ToUpper(params.Get("status")), Type: strings.ToUpper(params.Get("type")), Query: params.Get("q")}
+		if raw := params.Get("limit"); raw != "" {
 			n, err := strconv.Atoi(raw)
 			if err != nil || n < 1 || n > 500 {
 				helper.WriteError(w, 400, "Limit must be 1..500")
 				return
 			}
-			limit = n
+			filter.Limit = n
 		}
-		out, err := config.ListAdminCases(r.Context(), strings.ToUpper(r.URL.Query().Get("status")), strings.ToUpper(r.URL.Query().Get("type")), r.URL.Query().Get("q"), limit)
+		if raw := params.Get("offset"); raw != "" {
+			n, err := strconv.Atoi(raw)
+			if err != nil || n < 0 {
+				helper.WriteError(w, 400, "Offset must be a nonnegative integer")
+				return
+			}
+			filter.Offset = n
+		}
+		switch params.Get("overdue") {
+		case "", "false":
+		case "true":
+			filter.Overdue = true
+		default:
+			helper.WriteError(w, 400, "Overdue must be true or false")
+			return
+		}
+		out, err := config.ListAdminCasesPage(r.Context(), filter)
 		if err != nil {
 			adminCaseError(w, err)
 			return
@@ -51,11 +73,13 @@ func AdminCases(w http.ResponseWriter, r *http.Request) {
 		helper.WriteSuccess(w, 200, "Moderation queue", out)
 	case http.MethodPatch:
 		var req struct {
-			CaseID  string `json:"case_id"`
-			Version int    `json:"version"`
-			Action  string `json:"action"`
-			Outcome string `json:"outcome"`
-			Reason  string `json:"reason"`
+			CaseID             string `json:"case_id"`
+			Version            int    `json:"version"`
+			Action             string `json:"action"`
+			Outcome            string `json:"outcome"`
+			Reason             string `json:"reason"`
+			VerificationSource string `json:"verification_source"`
+			VerificationNotes  string `json:"verification_notes"`
 		}
 		if err := helper.DecodeJSON(r, &req); err != nil {
 			helper.WriteDecodeError(w, err)
@@ -78,7 +102,7 @@ func AdminCases(w http.ResponseWriter, r *http.Request) {
 		case "REJECTED":
 			req.Action = "REJECT"
 		}
-		out, err := config.DecideAdminCase(r.Context(), id, req.Version, req.Action, req.Reason, staff.ID)
+		out, err := config.DecideAdminCaseWithVerification(r.Context(), id, req.Version, req.Action, req.Reason, staff.ID, req.VerificationSource, req.VerificationNotes)
 		if err != nil {
 			adminCaseError(w, err)
 			return
@@ -89,20 +113,61 @@ func AdminCases(w http.ResponseWriter, r *http.Request) {
 	}
 }
 func adminCaseError(w http.ResponseWriter, err error) {
+	if errors.Is(err, config.ErrInvalidVerification) {
+		helper.WriteError(w, 400, "Pilih sumber verifikasi dan isi catatan 30–1000 karakter yang menjelaskan kaitan nomor dengan kejadian. Gunakan catatan yang berbeda dari alasan keputusan.")
+		return
+	}
 	code := 500
-	if errors.Is(err, config.ErrCaseConflict) {
+	msg := "Terjadi kesalahan internal saat memproses kasus"
+	switch {
+	case errors.Is(err, config.ErrCaseConflict):
 		code = 409
-	}
-	if errors.Is(err, config.ErrNotFound) {
+		msg = "Kasus sudah diperbarui moderator lain. Muat ulang kasus untuk melihat versi terbaru."
+	case errors.Is(err, config.ErrNotFound):
 		code = 404
-	}
-	if errors.Is(err, config.ErrInvalidDecision) {
+		msg = "Kasus moderasi tidak ditemukan"
+	case errors.Is(err, config.ErrInvalidDecision):
 		code = 400
+		msg = "Keputusan tidak valid, ambang batas belum terpenuhi, atau nomor sedang terverifikasi resmi"
 	}
-	helper.WriteError(w, code, http.StatusText(code))
+	helper.WriteError(w, code, msg)
+}
+func AdminPhoneOverride(w http.ResponseWriter, r *http.Request) {
+	principal, ok := RequireStaff(w, r, "ADMIN")
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		helper.WriteError(w, 405, "Gunakan POST untuk override reputasi nomor")
+		return
+	}
+	p := strings.TrimPrefix(r.URL.Path, "/api/v1/admin/numbers/")
+	if p == r.URL.Path {
+		p = strings.TrimPrefix(r.URL.Path, "/api/v1/admin/phones/")
+	}
+	p = strings.TrimSuffix(p, "/override")
+	if p == "" || strings.Contains(p, "/") {
+		helper.WriteError(w, 400, "Nomor telepon tidak valid")
+		return
+	}
+	var req struct {
+		Action string `json:"action"`
+		Reason string `json:"reason"`
+	}
+	if err := helper.DecodeJSON(r, &req); err != nil {
+		helper.WriteError(w, 400, "JSON override tidak valid")
+		return
+	}
+	updated, err := config.OverrideAdminPhone(r.Context(), p, req.Action, req.Reason, principal.ID)
+	if err != nil {
+		adminCaseError(w, err)
+		return
+	}
+	helper.WriteSuccess(w, 200, "Override reputasi nomor berhasil diterapkan", updated)
 }
 func AdminPhoneProfile(w http.ResponseWriter, r *http.Request) {
-	if _, ok := RequireStaff(w, r, "MODERATOR"); !ok {
+	staff, ok := RequireStaff(w, r, "MODERATOR")
+	if !ok {
 		return
 	}
 	if r.Method != http.MethodGet {
@@ -117,17 +182,54 @@ func AdminPhoneProfile(w http.ResponseWriter, r *http.Request) {
 		helper.WriteError(w, 400, "Invalid phone")
 		return
 	}
-	phone, reports, err := config.GetAdminPhone(r.Context(), helper.NormalizePhoneID(p))
+	normalized := helper.NormalizePhoneID(p)
+	phone, reports, err := config.GetAdminPhone(r.Context(), normalized)
 	if err != nil {
 		adminCaseError(w, err)
 		return
 	}
-	cases, audits, err := config.GetAdminPhoneHistory(r.Context(), helper.NormalizePhoneID(p))
+	cases, audits, err := config.GetAdminPhoneHistory(r.Context(), normalized)
 	if err != nil {
 		adminCaseError(w, err)
 		return
 	}
-	helper.WriteSuccess(w, 200, "Phone profile", map[string]interface{}{"phone": phone, "reports": reportsForStaff(reports), "cases": cases, "audit": audits})
+	verified, _ := config.GetActiveVerifiedNumber(r.Context(), normalized, time.Now().UTC())
+	var visibleAudit interface{} = audits
+	if staff.Role != "ADMIN" {
+		redacted := make([]model.AdminCaseAuditEvent, 0, len(audits))
+		for _, a := range audits {
+			redacted = append(redacted, model.AdminCaseAuditEvent{
+				Action:             a.Action,
+				Reason:             a.Reason,
+				VerificationSource: a.VerificationSource,
+				VerificationNotes:  a.VerificationNotes,
+				CreatedAt:          a.CreatedAt,
+			})
+		}
+		visibleAudit = redacted
+	}
+	helper.WriteSuccess(w, 200, "Phone profile", map[string]interface{}{
+		"phone":    phone,
+		"verified": verified,
+		"reports":  staffReportsWithEvidence(reports),
+		"cases":    cases,
+		"audit":    visibleAudit,
+	})
+}
+
+func staffReportsWithEvidence(reports []model.SpamReport) []model.StaffReport {
+	visible := make([]model.StaffReport, 0, len(reports))
+	for _, report := range reports {
+		report.ReporterUserID = ""
+		report.IdempotencyKey = ""
+		visible = append(visible, model.StaffReport{
+			SpamReport:   report,
+			OccurredOn:   report.OccurredOn,
+			HasEvidence:  report.EvidenceHash != "",
+			EvidenceHash: report.EvidenceHash,
+		})
+	}
+	return visible
 }
 
 // Keep moderation evidence while withholding identifiers used for backend deduplication.

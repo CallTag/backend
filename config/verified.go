@@ -36,6 +36,10 @@ func validateVerifiedNumber(v model.VerifiedNumber) error {
 	return nil
 }
 
+func isVerifiedActive(item model.VerifiedNumber, now time.Time) bool {
+	return item.Status == "ACTIVE" && item.ExpiresAt.After(now) && !item.VerifiedAt.After(now) && validateVerifiedNumber(item) == nil
+}
+
 // GetActiveVerifiedNumber memberi verifikasi hanya untuk bukti aktif yang belum kedaluwarsa.
 func GetActiveVerifiedNumber(ctx context.Context, phone string, now time.Time) (*model.VerifiedNumber, error) {
 	var item model.VerifiedNumber
@@ -52,7 +56,7 @@ func GetActiveVerifiedNumber(ctx context.Context, phone string, now time.Time) (
 		item = memVerifiedNumbers[phone]
 		memMu.RUnlock()
 	}
-	if item.Status != "ACTIVE" || !item.ExpiresAt.After(now) || item.VerifiedAt.After(now) || validateVerifiedNumber(item) != nil {
+	if !isVerifiedActive(item, now) {
 		return nil, nil
 	}
 	return &item, nil

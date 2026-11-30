@@ -12,11 +12,29 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 )
 
 const StaffCookieName = "calltag_staff_session"
+
+// GenerateStaffTOTPSecret menghasilkan rahasia TOTP acak 160-bit dalam format Base32 tanpa padding.
+func GenerateStaffTOTPSecret() (string, error) {
+	b := make([]byte, 20)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b), nil
+}
+
+// StaffTOTPAuthURI membentuk URI standar otpauth:// untuk pendaftaran di aplikasi autentikator.
+func StaffTOTPAuthURI(username, secret string) string {
+	issuer := "CallTag Admin"
+	label := url.PathEscape(issuer + ":" + strings.TrimSpace(username))
+	return fmt.Sprintf("otpauth://totp/%s?secret=%s&issuer=%s&digits=6&period=30",
+		label, url.QueryEscape(strings.ToUpper(strings.TrimSpace(secret))), url.QueryEscape(issuer))
+}
 
 func StaffRandomToken() (string, error) {
 	b := make([]byte, 32)

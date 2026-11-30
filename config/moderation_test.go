@@ -69,7 +69,8 @@ func TestModerationDangerRequiresLiveUniqueReporters(t *testing.T) {
 	memModerationCases[c.DisputeID] = c
 	memPhoneTags[phone] = model.PhoneTag{PhoneE164: phone, RiskScore: 100, UniqueReporters: 9, PendingDangerReview: true}
 	memMu.Unlock()
-	if _, err := DecideAdminCase(ctx, c.DisputeID, 1, "CONFIRM_DANGER", "Check live evidence", "staff"); !errors.Is(err, ErrInvalidDecision) {
+	const verification = "Staf menemukan pesan dari nomor ini yang meminta pemasangan APK dengan menyamar sebagai kurir."
+	if _, err := DecideAdminCaseWithVerification(ctx, c.DisputeID, 1, "CONFIRM_DANGER", "Check live evidence", "staff", "STAFF_VERIFICATION", verification); !errors.Is(err, ErrInvalidDecision) {
 		t.Fatalf("stale cached candidate accepted: %v", err)
 	}
 	memMu.Lock()
@@ -77,7 +78,7 @@ func TestModerationDangerRequiresLiveUniqueReporters(t *testing.T) {
 		memSpamReports[phone] = append(memSpamReports[phone], model.SpamReport{ID: primitive.NewObjectID(), ReporterUserID: primitive.NewObjectID().Hex(), PhoneE164: phone, CategoryCode: model.CategoryAPKSniffing, Status: "VALIDATED", CreatedAt: now})
 	}
 	memMu.Unlock()
-	if _, err := DecideAdminCase(ctx, c.DisputeID, 1, "CONFIRM_DANGER", "Check live evidence", "staff"); err != nil {
+	if _, err := DecideAdminCaseWithVerification(ctx, c.DisputeID, 1, "CONFIRM_DANGER", "Check live evidence", "staff", "STAFF_VERIFICATION", verification); err != nil {
 		t.Fatal(err)
 	}
 	p, _, _ := GetAdminPhone(ctx, phone)
@@ -105,5 +106,126 @@ func TestModerationSummarySLAAndRequiredReason(t *testing.T) {
 	}
 	if _, err = DecideAdminCase(ctx, "d", 1, "ACCEPT", " ", "staff"); !errors.Is(err, ErrInvalidDecision) {
 		t.Fatal(err)
+	}
+}
+
+func TestAdminCasesOrderByDeadlineAcrossTypes(t *testing.T) {
+	ResetMemoryForTest()
+	now := time.Now().UTC()
+	memMu.Lock()
+	memModerationCases = map[string]model.ModerationCase{
+		"d": {DisputeID: "d", Type: "DISPUTE", Status: "OPEN", SubmittedAt: now.Add(-6 * 24 * time.Hour)},
+		"b": {DisputeID: "b", Type: "REPORT_REVIEW", Status: "OPEN", SubmittedAt: now.Add(-4 * 24 * time.Hour)},
+		"a": {DisputeID: "a", Type: "REPORT_REVIEW", Status: "OPEN", SubmittedAt: now.Add(-4 * 24 * time.Hour)},
+	}
+	memMu.Unlock()
+	queue, err := ListAdminCases(context.Background(), "ACTIVE", "", "", 3)
+	if err != nil || len(queue.Items) != 3 {
+		t.Fatalf("queue = %+v, err = %v", queue, err)
+	}
+	for i, id := range []string{"a", "b", "d"} {
+		if queue.Items[i].DisputeID != id {
+			t.Errorf("case %d = %s, want %s", i, queue.Items[i].DisputeID, id)
+		}
+	}
+}
+
+func TestAdminCasesPageFiltersBeforeOffset(t *testing.T) {
+	ResetMemoryForTest()
+	now := time.Now().UTC()
+	memMu.Lock()
+	memModerationCases = map[string]model.ModerationCase{
+		"closed":  {DisputeID: "closed", Type: "REPORT_REVIEW", Status: "ACCEPTED", PhoneE164: "+628111222333", SubmittedAt: now.AddDate(0, 0, -12)},
+		"dispute": {DisputeID: "dispute", Type: "DISPUTE", Status: "OPEN", PhoneE164: "+628111222333", SubmittedAt: now.AddDate(0, 0, -10)},
+		"other":   {DisputeID: "other", Type: "REPORT_REVIEW", Status: "OPEN", PhoneE164: "+628999999999", SubmittedAt: now.AddDate(0, 0, -9)},
+		"first":   {DisputeID: "first", Type: "REPORT_REVIEW", Status: "UNDER_REVIEW", PhoneE164: "+628111222333", SubmittedAt: now.AddDate(0, 0, -8)},
+		"second":  {DisputeID: "second", Type: "REPORT_REVIEW", Status: "PROCESSING", PhoneE164: "+628111222333", SubmittedAt: now.AddDate(0, 0, -5)},
+		"fresh":   {DisputeID: "fresh", Type: "REPORT_REVIEW", Status: "OPEN", PhoneE164: "+628111222333", SubmittedAt: now},
+	}
+	memMu.Unlock()
+
+	filter := AdminCaseFilter{Type: "REPORT_REVIEW", Query: "08111222333", Overdue: true, Offset: 1, Limit: 1}
+	page, err := ListAdminCasesPage(context.Background(), filter)
+	if err != nil || len(page.Items) != 1 || page.Items[0].DisputeID != "second" {
+		t.Fatalf("second page = %+v, err = %v", page, err)
+	}
+	if page.Total != 2 || page.Offset != 1 || page.Limit != 1 {
+		t.Fatalf("pagination metadata = %+v", page)
+	}
+	if page.Summary.QueueCount != 5 || page.Summary.OverdueDisputes != 1 || page.Summary.OverdueReports != 3 {
+		t.Fatalf("global summary = %+v", page.Summary)
+	}
+	if deadline := page.Items[0].DeadlineAt; deadline == nil || !deadline.Equal(now.AddDate(0, 0, -2)) {
+		t.Fatalf("second case deadline = %v", deadline)
+	}
+}
+
+func TestReportReviewTargetsOnlyItsOwnReport(t *testing.T) {
+	ResetMemoryForTest()
+	ctx := context.Background()
+	phone := "+6287771122399"
+	first, _, _, err := CreateReportWithIdempotency(ctx, model.SpamReport{PhoneE164: phone, ReporterUserID: "review-one", CategoryCode: model.CategoryAPKSniffing, CustomTag: "APK", ReporterTrustSnapshot: 1}, "one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, _, _, err := CreateReportWithIdempotency(ctx, model.SpamReport{PhoneE164: phone, ReporterUserID: "review-two", CategoryCode: model.CategoryAPKSniffing, CustomTag: "APK", ReporterTrustSnapshot: 1}, "two")
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := ListAdminCases(ctx, "ACTIVE", "REPORT_REVIEW", phone, 100)
+	if err != nil || len(q.Items) != 2 {
+		t.Fatalf("each risk report needs a review case: cases=%d err=%v", len(q.Items), err)
+	}
+	id := "RPT_" + first.ID.Hex()
+	if _, err := DecideAdminCase(ctx, id, 1, "REJECT", "Laporan tidak terbukti", "staff"); err != nil {
+		t.Fatal(err)
+	}
+	_, reports, err := GetAdminPhone(ctx, phone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, report := range reports {
+		if report.ID == first.ID && report.Status != "REJECTED" {
+			t.Fatal("target report not rejected")
+		}
+		if report.ID == second.ID && report.Status != "VALIDATED" {
+			t.Fatal("unrelated report changed")
+		}
+	}
+	if _, err := DecideAdminCase(ctx, "RPT_"+second.ID.Hex(), 1, "ACCEPT", "Bukti cukup", "staff"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DecideAdminCase(ctx, id, 1, "REJECT", "Laporan tidak terbukti", "staff"); err != nil {
+		t.Fatal("retry failed", err)
+	}
+	info, _, _, err := CreateReportWithIdempotency(ctx, model.SpamReport{PhoneE164: "+6287771122300", ReporterUserID: "info-one", CategoryCode: model.CategoryInfoTag, CustomTag: "Kurir"}, "info")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := GetAdminCase(ctx, "RPT_"+info.ID.Hex()); !errors.Is(err, ErrNotFound) {
+		t.Fatal("neutral tag should not create a risk review", err)
+	}
+}
+
+func TestReportReviewCanCloseAfterAcceptedDispute(t *testing.T) {
+	ResetMemoryForTest()
+	ctx := context.Background()
+	phone := "+6287771122398"
+	report, _, _, err := CreateReportWithIdempotency(ctx, model.SpamReport{PhoneE164: phone, ReporterUserID: "test-one", CategoryCode: model.CategoryAPKSniffing, CustomTag: "APK", ReporterTrustSnapshot: 1}, "disputed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dispute, _, err := CreateDisputeCase(ctx, model.DisputeRequest{Phone: phone, OwnerName: "Pemilik", Reason: "Keliru"}, "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = DecideAdminCase(ctx, dispute.DisputeID, 1, "ACCEPT", "Sanggahan terbukti", "staff"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = DecideAdminCase(ctx, "RPT_"+report.ID.Hex(), 1, "ACCEPT", "Coba validasi ulang", "staff"); !errors.Is(err, ErrInvalidDecision) {
+		t.Fatal("accepted dispute must not be overridden", err)
+	}
+	if _, err = DecideAdminCase(ctx, "RPT_"+report.ID.Hex(), 1, "REJECT", "Ditutup sesuai sanggahan pemilik", "staff"); err != nil {
+		t.Fatal("stale review cannot be closed", err)
 	}
 }

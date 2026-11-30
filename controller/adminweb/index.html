@@ -13,13 +13,44 @@
 </section>
 <div id="workspace" hidden>
 <div class="intro"><div><h1>Panel moderasi</h1></div><button id="refresh" class="quiet">Perbarui data</button></div>
-<nav aria-label="Bagian panel"><button data-tab="cases" aria-current="page">Antrean</button><button data-tab="numbers">Reputasi Nomor</button><button data-tab="curation" data-admin>Direktori Publik</button><button data-tab="audit" data-admin>Audit & ekspor</button></nav>
+<nav aria-label="Bagian panel"><button data-tab="cases" aria-current="page">Antrean</button><button data-tab="numbers">Reputasi Nomor</button><button data-tab="curation" data-admin>Direktori Publik</button><button data-tab="audit" data-admin>Audit & ekspor</button><button data-tab="staff">Keamanan & Staf</button></nav>
 <section id="tab-cases" class="panel">
 <div class="section-title"><h2>Antrean kasus</h2><p>Target tinjauan: sanggahan 7 hari, laporan 3 hari.</p></div>
 <div id="metrics" class="metrics" aria-live="polite"></div>
-<form id="filter-form" class="filters"><label>Nomor atau ID kasus<input name="q" type="search"></label><label>Status<select name="status"><option value="ACTIVE">Kasus aktif</option><option value="">Semua status</option><option value="OPEN">Baru</option><option value="UNDER_REVIEW">Ditinjau</option><option value="NEEDS_INFO">Butuh informasi</option><option value="PROCESSING">Diproses</option><option value="ACCEPTED">Diterima</option><option value="REJECTED">Ditolak</option></select></label><label>Jenis<select name="type"><option value="">Semua jenis</option><option value="DISPUTE">Sanggahan</option><option value="REPORT_REVIEW">Laporan / kandidat bahaya</option></select></label><button type="submit" class="quiet">Terapkan filter</button></form>
-<p id="case-count" class="muted" aria-live="polite"></p><div class="table-wrap"><table><thead><tr><th>Nomor / kasus</th><th>Jenis</th><th>Status</th><th>Diajukan / usia</th><th>Tindakan</th></tr></thead><tbody id="case-rows"></tbody></table></div>
-<div id="case-detail" hidden><hr><h3 id="case-title">Detail kasus</h3><dl id="case-evidence"></dl><div id="related-reports"></div><form id="decision-form"><label>Keputusan<select name="outcome"><option value="ACCEPT">Terima sanggahan / laporan</option><option value="REJECT">Tolak</option><option value="NEEDS_INFO">Minta informasi tambahan</option><option value="CONFIRM_DANGER">Konfirmasi DANGER_SCAM</option></select></label><label>Alasan keputusan<textarea name="reason" required maxlength="1000" rows="3"></textarea></label><button type="submit">Simpan keputusan</button></form></div>
+<h3>Laporan masuk · 24 jam</h3>
+<p class="muted">Laporan terbaru yang dihitung pada kartu Laporan 24 jam, termasuk yang belum menjadi kasus moderasi.</p>
+<p id="report-count" class="muted" aria-live="polite"></p>
+<div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Tag / kategori</th><th>Status laporan</th><th>Dilaporkan</th><th>Detail</th></tr></thead><tbody id="report-rows"></tbody></table></div>
+<hr><h3 id="case-list-title" tabindex="-1">Kasus untuk ditinjau</h3><p class="muted">Buka kasus untuk melihat bukti, reputasi nomor, dan dampak keputusan. Pemeriksaan lanjutan menunda keputusan. Keputusan wajib disertai alasan dan dicatat dalam audit.</p>
+<p class="muted">Setiap laporan gangguan/penipuan, sanggahan, dan kandidat bahaya yang memerlukan keputusan moderator. Filter berikut hanya berlaku untuk tabel kasus.</p>
+<form id="filter-form">
+<div class="filters">
+<label>Nomor atau ID kasus<input name="q" type="search"></label>
+<label>Status<select name="status"><option value="ACTIVE">Kasus aktif</option><option value="">Semua status</option><option value="OPEN">Baru</option><option value="UNDER_REVIEW">Ditinjau</option><option value="NEEDS_INFO">Pemeriksaan lanjutan</option><option value="PROCESSING">Diproses</option><option value="ACCEPTED">Diterima</option><option value="REJECTED">Ditolak</option></select></label>
+<label>Jenis<select name="type"><option value="">Semua jenis</option><option value="DANGER_REVIEW">Kandidat bahaya (REV)</option><option value="DISPUTE">Sanggahan</option><option value="REPORT_REVIEW">Laporan / kandidat bahaya</option></select></label>
+<button type="submit" class="quiet">Terapkan filter</button>
+</div>
+<label class="check"><input name="overdue" type="checkbox" value="true"> Hanya kasus aktif lewat target</label>
+</form>
+<p id="case-count" class="muted" aria-live="polite"></p><div class="table-wrap"><table><thead><tr><th>Nomor / kasus</th><th>Jenis</th><th>Status</th><th>Diajukan / tenggat</th><th>Tindakan</th></tr></thead><tbody id="case-rows"></tbody></table></div>
+<div class="actions" id="case-pagination" role="group" aria-label="Halaman antrean kasus" hidden><button type="button" id="case-prev" class="quiet">Sebelumnya</button><button type="button" id="case-next" class="quiet">Berikutnya</button></div>
+<div id="case-detail" hidden>
+<hr><h3 id="case-title" tabindex="-1">Detail kasus</h3><dl id="case-evidence"></dl><div id="related-reports"></div>
+<h3>Riwayat keputusan</h3><div id="case-audit"></div>
+<form id="decision-form">
+<div id="decision-conflict" class="conflict-banner" role="alert" hidden><p id="decision-conflict-text"></p><button type="button" id="reload-conflict-case" class="quiet">Muat ulang kasus</button></div>
+<label>Keputusan<select name="outcome" required><option value="">Pilih keputusan</option><option value="ACCEPT">Terima sanggahan / setujui laporan</option><option value="REJECT">Tolak</option><option value="NEEDS_INFO">Tunda untuk pemeriksaan lanjutan</option><option value="CONFIRM_DANGER">Konfirmasi bahaya penipuan</option></select></label>
+<p id="decision-impact" aria-live="polite"></p>
+<label>Alasan keputusan<small id="reason-audience"></small><textarea name="reason" aria-describedby="reason-audience" required maxlength="1000" rows="3"></textarea></label>
+<fieldset id="danger-verification" hidden disabled>
+<legend>Verifikasi bukti</legend>
+<label>Sumber verifikasi<select name="verification_source" required>
+<option value="">Pilih sumber utama</option><option value="REPORT_EVIDENCE">Bukti dari laporan</option><option value="INDEPENDENT_SOURCE">Sumber independen</option><option value="STAFF_VERIFICATION">Pemeriksaan langsung oleh staf</option>
+</select></label>
+<label>Catatan verifikasi<small id="verification-hint">Jelaskan temuan yang mengaitkan nomor ini dengan kejadian, misalnya tanggal, isi pesan, atau bagian bukti yang cocok. Gunakan 30–1000 karakter. Catatan ini hanya untuk staf.</small><textarea name="verification_notes" aria-describedby="verification-hint" required maxlength="1000" rows="4"></textarea></label>
+</fieldset>
+<div class="actions"><button type="submit">Simpan keputusan</button><button type="button" id="defer-danger" class="quiet" hidden>Bukti belum cukup</button></div>
+</form></div>
 </section>
 <section id="tab-numbers" class="panel" hidden>
 <h2>Reputasi nomor</h2>
@@ -57,7 +88,56 @@
 </dialog>
 <hr><details><summary>Impor CSV / JSON</summary><form id="import-form"><div class="filters"><label>Jenis<select name="kind"><option value="verified">Nomor resmi</option><option value="emergency">Direktori darurat</option><option value="tag_context">Tag konteks</option><option value="scam">Daftar spam eksternal</option></select></label><label>Label sumber<input name="source" value="KURASI_STAF" required></label></div><label>Berkas<input name="file" type="file" accept=".csv,.json" required></label><label>Alasan impor<input name="reason" required></label><label class="check"><input name="dry_run" type="checkbox" checked> Validasi dulu tanpa menyimpan</label><button type="submit">Proses berkas</button><output id="import-result"></output></form></details>
 </section>
-<section id="tab-audit" class="panel" hidden><h2>Audit perubahan</h2><div class="actions"><button id="load-audit" class="quiet">Perbarui audit</button></div><div class="table-wrap"><table><thead><tr><th>Waktu</th><th>Aktor</th><th>Aksi / target</th><th>Alasan</th></tr></thead><tbody id="audit-rows"></tbody></table></div><hr><h3>Unduh rekap</h3><form id="export-form" class="filters"><label>Dataset<select name="dataset"><option value="phone_tags">Reputasi nomor</option><option value="verified_numbers">Nomor resmi</option><option value="moderation_cases">Kasus moderasi</option></select></label><label>Format<select name="format"><option value="json">JSON</option><option value="csv">CSV</option></select></label><button type="submit">Unduh rekap</button></form><p class="muted">Ekspor menggunakan field terkurasi tanpa identitas pelapor atau token sesi.</p></section>
+<section id="tab-audit" class="panel" hidden>
+<h2>Audit perubahan</h2>
+<form id="audit-form" class="filters">
+<label>ID target<input name="target" type="search"></label>
+<label>ID aktor<input name="actor" type="search"></label>
+<label>Tanggal awal<input name="from" type="date"></label>
+<label>Tanggal akhir<input name="to" type="date"></label>
+<button type="submit">Terapkan filter</button>
+</form>
+<div class="table-wrap"><table><thead><tr><th>Waktu</th><th>Aktor</th><th>Aksi / target</th><th>Alasan</th></tr></thead><tbody id="audit-rows"></tbody></table></div>
+<div class="actions"><button type="button" id="audit-prev" class="quiet" hidden>Sebelumnya</button><span id="audit-page" class="muted" aria-live="polite"></span><button type="button" id="audit-next" class="quiet" hidden>Berikutnya</button></div>
+<hr><h3>Unduh rekap</h3><form id="export-form" class="filters"><label>Dataset<select name="dataset"><option value="phone_tags">Reputasi nomor</option><option value="verified_numbers">Nomor resmi</option><option value="moderation_cases">Kasus moderasi</option></select></label><label>Format<select name="format"><option value="json">JSON</option><option value="csv">CSV</option></select></label><button type="submit">Unduh rekap</button></form><p class="muted">Ekspor menggunakan field terkurasi tanpa identitas pelapor atau token sesi, dan dicatat pada log audit.</p>
+</section>
+<section id="tab-staff" class="panel" hidden>
+<div data-admin>
+<h2>Tim &amp; akses staf</h2>
+<p class="muted">Kelola akun moderator dan admin tanpa CLI. Menonaktifkan akun atau mereset TOTP akan segera mencabut sesi aktif staf tersebut.</p>
+<div class="table-wrap"><table><thead><tr><th>Username</th><th>Peran</th><th>Status</th><th>Tindakan</th></tr></thead><tbody id="staff-rows"></tbody></table></div>
+<div id="staff-totp-output" class="totp-box" hidden>
+<h3>Rahasia autentikator (tampil sekali)</h3>
+<p class="muted">Salin dan simpan ke aplikasi autentikator staf sekarang. Rahasia ini tidak ditampilkan kembali setelah ditutup.</p>
+<dl><dt>Username</dt><dd id="totp-username"></dd><dt>Kode Base32</dt><dd><code id="totp-secret"></code></dd><dt>URI otpauth</dt><dd><code id="totp-uri"></code></dd></dl>
+<div class="actions"><button type="button" id="copy-totp-secret" class="quiet">Salin kode Base32</button><button type="button" id="close-totp-output" class="quiet">Tutup</button></div>
+</div>
+<hr><h3>Tambah akun staf baru</h3>
+<form id="create-staff-form">
+<div class="curation-fields">
+<label>Username<input name="username" pattern="[a-z0-9][a-z0-9._-]{2,31}" maxlength="32" autocapitalize="none" required placeholder="mod_shift_pagi"></label>
+<label>Peran<select name="role"><option value="MOD">Moderator (MOD)</option><option value="ADMIN">Administrator (ADMIN)</option></select></label>
+<label>Kata sandi awal (min. 12 karakter)<input name="password" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label>
+<label>Alasan penambahan<input name="reason" maxlength="300" required placeholder="Penambahan moderator baru"></label>
+</div>
+<div class="actions"><button type="submit">Buat akun staf</button></div>
+</form>
+<hr>
+</div>
+<h3>Ganti kata sandi akun saya</h3>
+<form id="password-form">
+<div class="curation-fields">
+<label>Kata sandi saat ini<input name="old_password" type="password" autocomplete="current-password" required></label>
+<label>Kata sandi baru (min. 12 karakter)<input name="new_password" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label>
+</div>
+<div class="actions"><button type="submit">Perbarui kata sandi</button></div>
+</form>
+</section>
+<dialog id="evidence-lightbox" aria-labelledby="lightbox-title">
+<div class="lightbox-head"><h3 id="lightbox-title">Pratinjau bukti gambar</h3><button type="button" id="close-lightbox" class="quiet">Tutup</button></div>
+<img id="lightbox-image" alt="Tangkapan layar bukti laporan ukuran penuh">
+<p id="lightbox-meta" class="muted"></p>
+</dialog>
 </div>
 <div id="status" role="status" aria-live="polite" hidden></div>
 </main><footer>CallTag · Panel internal untuk moderator dan admin</footer>

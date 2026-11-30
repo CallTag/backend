@@ -170,18 +170,13 @@ func MeHandler(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
-	if !config.IsUserActive(ctx, claims.UserID, claims.TokenVersion) {
-		helper.WriteError(w, http.StatusUnauthorized, "Sesi tidak valid atau akun telah dihapus")
-		return
-	}
-
 	if r.Method == http.MethodDelete {
-		if err := config.RequestAccountDeletion(ctx, claims.UserID); err != nil {
+		if err := config.RequestAccountDeletion(ctx, claims.UserID, claims.TokenVersion); err != nil {
 			if errors.Is(err, config.ErrUserInactive) || errors.Is(err, config.ErrNotFound) {
 				helper.WriteError(w, http.StatusUnauthorized, "Akun tidak ditemukan atau sudah dihapus")
 				return
 			}
-			helper.WriteError(w, http.StatusInternalServerError, "Gagal memproses penghapusan akun: "+err.Error())
+			helper.WriteError(w, http.StatusInternalServerError, "Gagal memproses penghapusan akun")
 			return
 		}
 		helper.WriteSuccess(w, http.StatusAccepted, "Permintaan penghapusan akun diterima; identitas pelapor telah dianonimkan", map[string]interface{}{
@@ -189,6 +184,11 @@ func MeHandler(w http.ResponseWriter, r *http.Request) {
 			"status":     "DELETION_REQUESTED",
 			"anonymized": true,
 		})
+		return
+	}
+
+	if !config.IsUserActive(ctx, claims.UserID, claims.TokenVersion) {
+		helper.WriteError(w, http.StatusUnauthorized, "Sesi tidak valid atau akun telah dihapus")
 		return
 	}
 

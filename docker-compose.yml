@@ -1,0 +1,51 @@
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    volumes:
+      - calltag_mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand({ ping: 1 }).ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      PORT: ${PORT:-8080}
+      MONGOSTRING: ${MONGOSTRING:-mongodb://mongo:27017}
+      DB_NAME: ${DB_NAME:-calltag_db}
+    ports:
+      - "127.0.0.1:${PORT:-8080}:8080"
+
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["tls"]
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      CALLTAG_DOMAIN: ${CALLTAG_DOMAIN:-api.calltag.example}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - calltag_caddy_data:/data
+      - calltag_caddy_config:/config
+
+volumes:
+  calltag_mongo_data:
+  calltag_caddy_data:
+  calltag_caddy_config:
+

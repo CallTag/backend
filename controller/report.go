@@ -40,8 +40,12 @@ func SubmitReport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req model.ReportRequest
-	if err := helper.DecodeJSON(r, &req); err != nil {
-		helper.WriteDecodeError(w, err)
+	if err := decodeReportRequest(w, r, &req); err != nil {
+		if errors.Is(err, errEvidenceTooLarge) || errors.Is(err, errReportTooLarge) {
+			helper.WriteError(w, http.StatusRequestEntityTooLarge, err.Error())
+		} else {
+			helper.WriteDecodeError(w, err)
+		}
 		return
 	}
 
@@ -71,6 +75,10 @@ func SubmitReport(w http.ResponseWriter, r *http.Request) {
 		helper.WriteError(w, http.StatusBadRequest, "Panjang custom_tag maksimal 40 karakter")
 		return
 	}
+	if tagName == "" && req.CategoryCode == model.CategoryInfoTag {
+		helper.WriteError(w, http.StatusBadRequest, "Nama tag umum wajib diisi")
+		return
+	}
 	if tagName == "" {
 		tagName = catMeta.Label
 		if utf8.RuneCountInString(tagName) > 40 {
@@ -91,6 +99,12 @@ func SubmitReport(w http.ResponseWriter, r *http.Request) {
 		callType = "CELLULAR_CALL"
 	}
 
+	if req.CategoryCode == model.CategoryInfoTag {
+		sanitizedComment = ""
+		callType = ""
+		req.OccurredOn = ""
+		req.EvidenceImage = ""
+	}
 	idemKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
 	if len(idemKey) > 128 {
 		helper.WriteError(w, http.StatusBadRequest, "Header Idempotency-Key maksimal 128 karakter")
@@ -108,6 +122,7 @@ func SubmitReport(w http.ResponseWriter, r *http.Request) {
 		TagName:               tagName,
 		Comment:               sanitizedComment,
 		CallType:              callType,
+		OccurredOn:            req.OccurredOn,
 		ReporterTrustSnapshot: claims.TrustWeight,
 		AppliedWeight:         catMeta.Weight,
 	}
@@ -120,7 +135,23 @@ func SubmitReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	savedReport, updatedTag, created, err := config.CreateReportWithIdempotency(ctx, reportDoc, idemKey)
+	if req.OccurredOn != "" {
+		if _, err := time.Parse(time.DateOnly, req.OccurredOn); err != nil {
+			helper.WriteError(w, http.StatusBadRequest, "Tanggal kejadian harus menggunakan format YYYY-MM-DD")
+			return
+		}
+	}
+	evidence, err := normalizeReportEvidence(req.EvidenceImage)
+	if err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, errEvidenceTooLarge) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		helper.WriteError(w, status, err.Error())
+		return
+	}
+
+	savedReport, updatedTag, created, err := config.CreateReportWithEvidence(ctx, reportDoc, idemKey, evidence)
 	if err != nil {
 		switch {
 		case errors.Is(err, config.ErrQuotaExceeded):
@@ -128,8 +159,10 @@ func SubmitReport(w http.ResponseWriter, r *http.Request) {
 			helper.WriteError(w, http.StatusTooManyRequests, "Batas kuota pelaporan terlampaui (maksimal 3 laporan per 5 menit atau 10 laporan per 24 jam)")
 		case errors.Is(err, config.ErrIdempotencyMismatch):
 			helper.WriteError(w, http.StatusConflict, err.Error())
+		case errors.Is(err, config.ErrUserInactive):
+			helper.WriteError(w, http.StatusUnauthorized, "Sesi tidak valid atau akun telah dihapus")
 		default:
-			helper.WriteError(w, http.StatusInternalServerError, "Gagal menyimpan dan mengagregasi laporan: "+err.Error())
+			helper.WriteError(w, http.StatusInternalServerError, "Gagal menyimpan dan mengagregasi laporan")
 		}
 		return
 	}
@@ -275,7 +308,12 @@ func GetDispute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	isOwnerOrStaff := isAuth && claims != nil && (doc.SubmitterID == "user:"+claims.UserID || claims.Role == "MODERATOR" || claims.Role == "ADMIN")
+	isOwner := false
+	if isAuth && claims != nil && doc.SubmitterID == "user:"+claims.UserID {
+		if config.IsUserActive(ctx, claims.UserID, claims.TokenVersion) {
+			isOwner = true
+		}
+	}
 	trackingHeader := strings.TrimSpace(r.Header.Get("X-Tracking-Token"))
 	tokenAuthorized := false
 	if trackingHeader != "" {
@@ -290,12 +328,12 @@ func GetDispute(w http.ResponseWriter, r *http.Request) {
 	resp := model.DisputeResponse{
 		DisputeID:   doc.DisputeID,
 		PhoneE164:   doc.PhoneE164,
-		OwnerName:   doc.OwnerName,
 		Status:      doc.Status,
 		SubmittedAt: doc.SubmittedAt,
 		UpdatedAt:   doc.UpdatedAt,
 	}
-	if isOwnerOrStaff || tokenAuthorized {
+	if isOwner || tokenAuthorized {
+		resp.OwnerName = doc.OwnerName
 		resp.Reason = doc.Reason
 		resp.ResolutionNotes = doc.ResolutionNotes
 	}

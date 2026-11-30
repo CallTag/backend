@@ -1,10 +1,27 @@
 'use strict';
 const $ = (selector) => document.querySelector(selector);
-const state = { csrf: '', role: '', selectedCase: null, records: [], curationKind: '', editingRecord: null, curationRequest: 0, numberOffset: 0, numberQuery: '', numberRequests: 0, numberDetailRequests: 0 };
+const casePageSize = 25;
+let caseOffset = 0;
+let caseFilters = 'status=ACTIVE';
+const state = { id: '', csrf: '', role: '', selectedCase: null, caseDetailRequest: 0, caseRequests: 0, records: [], curationKind: '', editingRecord: null, curationRequest: 0, numberOffset: 0, numberQuery: '', numberRequests: 0, numberDetailRequests: 0, staffRequests: 0, evidenceUrls: [] };
+let statusTimer = null;
+function revokeEvidenceUrls() {
+  for (const url of state.evidenceUrls) URL.revokeObjectURL(url);
+  state.evidenceUrls = [];
+}
 function node(tag, text, className) { const el = document.createElement(tag); if (text !== undefined) el.textContent = String(text ?? '—'); if (className) el.className = className; return el; }
-function status(message, error = false) { const el = $('#status'); el.textContent = message; el.classList.toggle('error', error); el.hidden = false; }
-function clearStatus() { $('#status').hidden = true; }
-async function api(path, options = {}) {
+function status(message, error = false) {
+  const el = $('#status');
+  clearTimeout(statusTimer);
+  el.textContent = message;
+  el.setAttribute('role', error ? 'alert' : 'status');
+  el.classList.toggle('error', error);
+  el.hidden = false;
+  if (!error) statusTimer = setTimeout(() => { el.hidden = true; }, 6000);
+}
+function clearStatus() { clearTimeout(statusTimer); $('#status').hidden = true; }
+$('#status').addEventListener('click', clearStatus);
+async function api(path, { includeHeaders = false, ...options } = {}) {
   const headers = new Headers(options.headers || {});
   if (options.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
   if (options.method && !['GET', 'HEAD'].includes(options.method)) headers.set('X-CSRF-Token', state.csrf);
@@ -12,20 +29,63 @@ async function api(path, options = {}) {
   const payload = await response.json().catch(() => ({}));
   if (!response.ok || payload.success === false) {
     if (response.status === 403 && path !== '/login') await restoreSession(false);
-    throw new Error(payload.message || `Permintaan gagal (${response.status}).`);
+    const err = new Error(payload.message || `Permintaan gagal (${response.status}).`);
+    err.status = response.status;
+    throw err;
   }
-  return payload.data;
+  return includeHeaders ? { data: payload.data, headers: response.headers } : payload.data;
 }
 async function action(button, task) { clearStatus(); const old = button?.disabled; if (button) button.disabled = true; try { await task(); } catch (error) { status(error.message || 'Permintaan gagal.', true); } finally { if (button) button.disabled = old; } }
 function items(data) { return Array.isArray(data) ? data : (data?.items || data?.records || []); }
 function date(value) { if (!value) return '—'; const d = new Date(value); return Number.isNaN(d.valueOf()) ? String(value) : d.toLocaleString('id-ID'); }
+function calendarDate(value) {
+  const d = new Date(value);
+  return Number.isNaN(d.valueOf()) ? String(value) : d.toLocaleDateString('id-ID', { dateStyle: 'long', timeZone: 'UTC' });
+}
 function tab(name) { document.querySelectorAll('[id^="tab-"]').forEach(el => { el.hidden = el.id !== `tab-${name}`; }); document.querySelectorAll('[data-tab]').forEach(el => { if (el.dataset.tab === name) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current'); }); }
 function setSession(session) {
-  state.csrf = session?.csrf_token || ''; state.role = session?.role || '';
+  state.id = session?.id || ''; state.csrf = session?.csrf_token || ''; state.role = session?.role || '';
   $('#login-panel').hidden = !!session; $('#workspace').hidden = !session; $('#logout').hidden = !session;
   $('#identity').textContent = session ? `@${session.username || ''} · ${session.role}` : '';
   document.querySelectorAll('[data-admin]').forEach(el => { el.hidden = state.role !== 'ADMIN'; });
-  if (!session) { state.selectedCase = null; state.records = []; state.curationKind = ''; state.curationRequest++; closeEditor(); $('#case-detail').hidden = true; $('#case-rows').replaceChildren(); $('#audit-rows').replaceChildren(); $('#curation-list').replaceChildren(); $('#number-result').replaceChildren(); $('#number-result').hidden = true; $('#number-rows').replaceChildren(); state.numberRequests++; state.numberDetailRequests++; tab('cases'); }
+  if (state.role !== 'ADMIN') {
+    resetAudit();
+    state.records = [];
+    state.curationKind = '';
+    closeEditor();
+    $('#curation-list').replaceChildren();
+    $('#curation-count').textContent = '';
+    $('#staff-rows').replaceChildren();
+    $('#staff-totp-output').hidden = true;
+    const activeTab = document.querySelector('[data-tab][aria-current="page"]')?.dataset.tab;
+    if (activeTab === 'curation' || activeTab === 'audit') tab('cases');
+  }
+  if (!session) {
+    revokeEvidenceUrls();
+    state.caseRequests++;
+    caseOffset = 0;
+    caseFilters = 'status=ACTIVE';
+    $('#filter-form').reset();
+    $('#case-pagination').hidden = true;
+    $('#report-rows').replaceChildren();
+    $('#report-count').textContent = '';
+    $('#metrics').replaceChildren();
+    $('#case-count').textContent = '';
+    $('#case-evidence').replaceChildren();
+    $('#related-reports').replaceChildren();
+    $('#case-audit').replaceChildren();
+    $('#decision-form').reset();
+    $('#decision-conflict').hidden = true;
+    $('#import-form').reset();
+    $('#import-result').textContent = '';
+    $('#number-form').reset();
+    $('#number-count').textContent = '';
+    $('#curation-search').value = '';
+    $('#password-form').reset();
+    $('#create-staff-form').reset();
+    if ($('#evidence-lightbox').open) $('#evidence-lightbox').close();
+  }
+  if (!session) { state.caseDetailRequest++; state.selectedCase = null; state.records = []; state.curationKind = ''; state.curationRequest++; closeEditor(); $('#case-detail').hidden = true; $('#case-rows').replaceChildren(); $('#audit-rows').replaceChildren(); $('#curation-list').replaceChildren(); $('#number-result').replaceChildren(); $('#number-result').hidden = true; $('#number-rows').replaceChildren(); state.numberRequests++; state.numberDetailRequests++; state.staffRequests++; tab('cases'); }
 }
 async function restoreSession(load = true) {
   try { const res = await fetch('/api/v1/admin/auth/session', { credentials: 'same-origin', cache: 'no-store' }); if (!res.ok) { setSession(null); return; } const body = await res.json(); setSession(body.data); } catch { setSession(null); return; }
@@ -35,31 +95,111 @@ $('#login-form').addEventListener('submit', event => { event.preventDefault(); c
 $('#logout').addEventListener('click', event => action(event.currentTarget, async () => { await api('/logout', { method: 'POST', body: '{}' }); setSession(null); status('Sesi staf ditutup.'); }));
 $('#refresh').addEventListener('click', event => {
   const current = document.querySelector('[data-tab][aria-current="page"]').dataset.tab;
-  const load = { cases: loadCases, numbers: loadNumbers, curation: loadCuration, audit: loadAudit };
+  const load = { cases: loadCases, numbers: loadNumbers, curation: loadCuration, audit: loadAudit, staff: loadStaff };
   action(event.currentTarget, () => load[current]());
 });
-document.querySelectorAll('[data-tab]').forEach(button => button.addEventListener('click', () => action(button, async () => { tab(button.dataset.tab); if (button.dataset.tab === 'numbers') await loadNumbers(); if (button.dataset.tab === 'audit') await loadAudit(); if (button.dataset.tab === 'curation') await loadCuration(); })));
-$('#filter-form').addEventListener('submit', event => { event.preventDefault(); action(event.currentTarget.querySelector('button'), loadCases); });
-const caseTypes = { DISPUTE: 'Sanggahan', REPORT_REVIEW: 'Laporan' };
-const caseStatuses = { OPEN: 'Baru', UNDER_REVIEW: 'Ditinjau', NEEDS_INFO: 'Butuh informasi', PROCESSING: 'Diproses', ACCEPTED: 'Diterima', REJECTED: 'Ditolak' };
-const activeStatuses = new Set(['OPEN', 'UNDER_REVIEW', 'NEEDS_INFO', 'PROCESSING']);
-function ageLabel(submitted, type) {
-  const timestamp = Date.parse(submitted);
-  if (!Number.isFinite(timestamp) || timestamp <= 0) return null;
-  const hours = Math.max(0, (Date.now() - timestamp) / 3600000);
-  const days = Math.floor(hours / 24);
-  const age = days ? `${days} hari` : hours >= 1 ? `${Math.floor(hours)} jam` : 'Kurang dari 1 jam';
-  const targetHours = { DISPUTE: 168, REPORT_REVIEW: 72 };
-  const overdue = hours > targetHours[type];
-  return node('small', overdue ? `${age} · Lewat target` : age, overdue ? 'case-age overdue' : 'case-age');
+document.querySelectorAll('[data-tab]').forEach(button => button.addEventListener('click', () => action(button, async () => { tab(button.dataset.tab); if (button.dataset.tab === 'cases') await loadCases(); if (button.dataset.tab === 'numbers') await loadNumbers(); if (button.dataset.tab === 'audit') await loadAudit(); if (button.dataset.tab === 'curation') await loadCuration(); if (button.dataset.tab === 'staff') await loadStaff(); })));
+const caseFilterForm = $('#filter-form');
+function applyCaseFilters() {
+  return loadCases(0, new URLSearchParams(new FormData(caseFilterForm)).toString());
 }
-async function loadCases() {
-  const query = new URLSearchParams(new FormData($('#filter-form')));
+caseFilterForm.addEventListener('submit', event => {
+  event.preventDefault();
+  action(caseFilterForm.querySelector('button'), applyCaseFilters);
+});
+$('#case-prev').addEventListener('click', () => action(null, () => loadCases(Math.max(0, caseOffset - casePageSize))));
+$('#case-next').addEventListener('click', () => action(null, () => loadCases(caseOffset + casePageSize)));
+const caseTypes = { DISPUTE: 'Sanggahan', REPORT_REVIEW: 'Laporan' };
+function caseTypeLabel(item) { return item.danger_review ? 'Verifikasi bahaya' : (caseTypes[item.type] || item.type); }
+const caseStatuses = { OPEN: 'Baru', UNDER_REVIEW: 'Ditinjau', NEEDS_INFO: 'Pemeriksaan lanjutan', PROCESSING: 'Diproses', ACCEPTED: 'Diterima', REJECTED: 'Ditolak' };
+const reportStatuses = { VALIDATED: 'Tercatat', PENDING_MOD: 'Menunggu moderasi', REJECTED: 'Ditolak' };
+const activeStatuses = new Set(['OPEN', 'UNDER_REVIEW', 'NEEDS_INFO', 'PROCESSING']);
+function deadlineLabel(deadline, now) {
+  const timestamp = Date.parse(deadline);
+  if (!Number.isFinite(timestamp)) return null;
+  const remaining = timestamp - now;
+  const hours = Math.floor(Math.abs(remaining) / 3600000);
+  const days = Math.floor(hours / 24);
+  const duration = hours ? [days && `${days} hari`, hours % 24 && `${hours % 24} jam`].filter(Boolean).join(' ') : 'kurang dari 1 jam';
+  const label = node('time', remaining < 0 ? `Lewat target ${duration}` : `Sisa ${duration}`, remaining < 0 ? 'case-age overdue' : 'case-age');
+  label.dateTime = deadline;
+  label.title = `Tenggat ${date(deadline)}`;
+  return label;
+}
+async function loadCases(offset = caseOffset, filters = caseFilters) {
+  const request = ++state.caseRequests;
+  if (offset !== caseOffset || filters !== caseFilters) {
+    state.caseDetailRequest++;
+    state.selectedCase = null;
+    $('#case-detail').hidden = true;
+  }
+  const query = new URLSearchParams(filters);
+  query.set('offset', offset);
+  query.set('limit', casePageSize);
   const data = await api('/cases?' + query); const summary = data?.summary || {};
-  const metrics = [['queue_count', 'Kasus aktif'], ['overdue_disputes', 'Sanggahan lewat 7 hari'], ['overdue_reports', 'Laporan lewat 3 hari'], ['reports_24h', 'Laporan 24 jam']];
-  $('#metrics').replaceChildren(...metrics.map(([key, label]) => { const card = node('div', undefined, 'metric'); card.append(node('strong', summary[key] ?? '—'), node('span', label)); return card; }));
+  if (request !== state.caseRequests || !state.role) return;
   const cases = items(data);
-  $('#case-count').textContent = `${cases.length} kasus ditampilkan${cases.length === 100 ? ' (batas 100 per filter)' : ''}`;
+  const total = data.total ?? cases.length;
+  if (offset > 0 && offset >= total) {
+    return loadCases(Math.max(0, Math.floor((total - 1) / casePageSize) * casePageSize), filters);
+  }
+  caseOffset = offset;
+  caseFilters = filters;
+  const metrics = [
+    ['queue_count', 'Kasus aktif'],
+    ['overdue_disputes', 'Sanggahan lewat 7 hari', 'DISPUTE'],
+    ['overdue_reports', 'Laporan lewat 3 hari', 'REPORT_REVIEW'],
+    ['reports_24h', 'Laporan 24 jam']
+  ];
+  $('#metrics').replaceChildren(...metrics.map(([key, label, type]) => {
+    const card = node(type ? 'button' : 'div', undefined, type ? 'metric quiet' : 'metric');
+    card.append(node('strong', summary[key] ?? '—'), node('span', label));
+    if (type) {
+      card.type = 'button';
+      card.setAttribute('aria-controls', 'case-rows');
+      card.addEventListener('click', () => {
+        caseFilterForm.reset();
+        caseFilterForm.elements.status.value = 'ACTIVE';
+        caseFilterForm.elements.type.value = type;
+        caseFilterForm.elements.overdue.checked = true;
+        $('#case-list-title').focus();
+        action(null, applyCaseFilters);
+      });
+    }
+    return card;
+  }));
+  const reports = data?.recent_reports || [];
+  const totalReports = summary.reports_24h ?? reports.length;
+  $('#report-count').textContent = `${reports.length} dari ${totalReports} laporan ditampilkan${totalReports > reports.length ? ' (100 laporan terbaru)' : ''}`;
+  const reportRows = reports.map(report => {
+    const row = node('tr');
+    const control = node('td');
+    const button = node('button', 'Lihat detail', 'quiet');
+    button.type = 'button';
+    button.addEventListener('click', () => action(button, async () => {
+      tab('numbers');
+      await loadNumbers();
+      await openNumber(report.phone_e164);
+    }));
+    control.append(button);
+    if (report.review_case_id) {
+      const review = node('button', 'Tinjau laporan', 'quiet');
+      review.type = 'button';
+      review.addEventListener('click', () => action(review, () => openCase(report.review_case_id)));
+      control.append(review);
+    }
+    row.append(node('td', report.phone_e164), node('td', report.custom_tag || report.category_code),
+      node('td', reportStatuses[report.status] || report.status), node('td', date(report.created_at)), control);
+    return row;
+  });
+  if (!reportRows.length) { const row = node('tr'); const cell = node('td', 'Belum ada laporan dalam 24 jam terakhir.'); cell.colSpan = 5; row.append(cell); reportRows.push(row); }
+  $('#report-rows').replaceChildren(...reportRows);
+  $('#case-count').textContent = cases.length ? `Kasus ${offset + 1}–${offset + cases.length} dari ${total}` : '0 kasus';
+  const hasNext = offset + cases.length < total;
+  $('#case-pagination').hidden = !offset && !hasNext;
+  $('#case-prev').disabled = offset === 0;
+  $('#case-next').disabled = !hasNext;
+  const now = Date.now();
   const rows = cases.map(item => {
     const row = node('tr'); const key = item.dispute_id || item.id;
     const target = node('td'); target.append(node('div', item.phone_e164), node('small', key));
@@ -67,33 +207,237 @@ async function loadCases() {
     const submitted = item.submitted_at || item.created_at;
     const timing = node('td', date(submitted));
     if (activeStatuses.has(item.status)) {
-      const age = ageLabel(submitted, item.type);
-      if (age) timing.append(age);
+      const deadline = deadlineLabel(item.deadline_at, now);
+      if (deadline) timing.append(deadline);
     }
     const cell = node('td');
     cell.append(node('span', caseStatuses[item.status] || item.status, 'case-status'));
-    row.append(target, node('td', caseTypes[item.type] || item.type), cell, timing, control); return row;
+    row.append(target, node('td', caseTypeLabel(item)), cell, timing, control); return row;
   });
   if (!rows.length) { const row = node('tr'); const cell = node('td', 'Tidak ada kasus untuk filter ini.'); cell.colSpan = 5; row.append(cell); rows.push(row); }
   $('#case-rows').replaceChildren(...rows);
 }
 async function openCase(id) {
+  const request = ++state.caseDetailRequest;
+  revokeEvidenceUrls();
+  state.selectedCase = null;
+  $('#case-detail').hidden = true;
+  $('#decision-conflict').hidden = true;
+  $('#related-reports').replaceChildren();
   const data = await api('/cases/' + encodeURIComponent(id)); const item = data?.case || data;
-  state.selectedCase = item; $('#case-title').textContent = `${caseTypes[item.type] || item.type} · ${item.phone_e164}`;
+  if (request !== state.caseDetailRequest || !state.role) return;
+  state.selectedCase = item; $('#case-title').textContent = `${caseTypeLabel(item)} · ${item.phone_e164}`;
   const detail = $('#case-evidence'); detail.replaceChildren();
-  for (const [label, value] of [['ID kasus', item.dispute_id || item.id], ['Status', caseStatuses[item.status] || item.status], ['Versi', item.version], ['Diajukan', date(item.submitted_at)], ['Alasan pemohon', item.reason], ['Nama layanan/pemilik', item.owner_name], ['Hasil sebelumnya', item.resolution_notes]]) detail.append(node('dt', label), node('dd', value));
-  const evidence = $('#related-reports'); evidence.replaceChildren(node('h3', 'Laporan terkait'));
-  const reports = data?.reports || [];
-  if (!reports.length) evidence.append(node('p', 'Belum ada laporan terkait.'));
-  reports.forEach(report => { const entry = node('div'); entry.append(node('strong', report.custom_tag || report.tag_name || report.category_code), node('p', report.comment || 'Tanpa komentar')); evidence.append(entry); });
+  for (const [label, value] of [
+    ['ID kasus', item.dispute_id || item.id],
+    ['Status', caseStatuses[item.status] || item.status],
+    ['Versi', item.version],
+    ['Diajukan', date(item.submitted_at)],
+    ['Tenggat SLA', date(item.deadline_at)],
+    ['Alasan / konteks kasus', item.reason],
+    ['Nama layanan/pemilik', item.owner_name],
+    ['Kontak pemohon', item.contact_ref],
+    ['Hasil sebelumnya', item.resolution_notes]
+  ]) detail.append(node('dt', label), node('dd', value));
+  const phone = data.phone;
+  for (const [label, value] of [
+    ['Reputasi saat ini', reputationLabels[phone?.reputation_level] || 'Belum ada data'],
+    ['Skor risiko', phone?.risk_score ?? '—'],
+    ['Pelapor unik', phone?.unique_reporters ?? '—'],
+    ['Jumlah laporan', phone?.total_reports ?? '—']
+  ]) detail.append(node('dt', label), node('dd', value));
+  const evidence = $('#related-reports');
+  const allReports = data.reports || [];
+  const evidenceCounts = new Map();
+  for (const report of allReports) {
+    if (report.has_evidence && report.evidence_hash) {
+      evidenceCounts.set(report.evidence_hash, (evidenceCounts.get(report.evidence_hash) || 0) + 1);
+    }
+  }
+  const singleReport = item.report_id && !/^0+$/.test(item.report_id);
+  const related = singleReport ? allReports.filter(report => report.id === item.report_id) : allReports;
+  evidence.replaceChildren(node('h3', singleReport ? 'Laporan yang diputuskan' : 'Laporan terkait'));
+  if (phone?.is_whitelisted_verified) {
+    evidence.append(node('p', 'Nomor ini berstatus terverifikasi resmi — konfirmasi bahaya penipuan diblokir otomatis.', 'verified-banner'));
+  }
+  if (!related.length) evidence.append(node('p', 'Belum ada laporan terkait.'));
+  function reportEntry(report) {
+    const entry = node('article', undefined, 'case-report');
+    entry.append(node('h4', report.custom_tag || report.tag_name || report.category_code),
+      node('p', [reportStatuses[report.status] || report.status, report.call_type, `Dikirim ${date(report.created_at)}`].filter(Boolean).join(' · '), 'muted'),
+      node('p', report.occurred_on ? `Kejadian ${calendarDate(report.occurred_on)}` : 'Tanggal kejadian tidak dicantumkan.', 'muted'),
+      node('p', report.comment || 'Tanpa uraian kejadian.', 'report-comment'));
+    if (report.has_evidence) {
+      const count = evidenceCounts.get(report.evidence_hash);
+      if (count > 1) entry.append(node('p', `Tangkapan layar identik muncul pada ${count} laporan untuk nomor ini. Periksa konteks setiap laporan.`));
+      entry.append(reportEvidencePreview(report.id, report.evidence_hash, report.custom_tag || report.category_code));
+    } else {
+      entry.append(node('p', 'Tanpa tangkapan layar.', 'muted'));
+    }
+    return entry;
+  }
+  evidence.append(...related.map(reportEntry));
+  if (singleReport && allReports.length > related.length) {
+    const history = node('details');
+    history.append(node('summary', 'Riwayat laporan lain pada nomor ini'),
+      ...allReports.filter(report => report.id !== item.report_id).map(reportEntry));
+    evidence.append(history);
+  }
+  const decisions = $('#case-audit');
+  const events = (data.audit || []).map(entry => {
+    const row = node('li');
+    row.append(node('strong', caseAuditActions[entry.action] || entry.action), node('small', date(entry.created_at)));
+    if (entry.reason) row.append(node('p', entry.reason));
+    appendVerificationDetails(row, entry);
+    return row;
+  });
+  const list = node('ul');
+  list.append(...events);
+  decisions.replaceChildren(events.length ? list : node('p', 'Belum ada keputusan yang dicatat.', 'muted'));
   $('#decision-form').reset();
   const isOpen = ['OPEN', 'UNDER_REVIEW', 'NEEDS_INFO'].includes(item.status);
   $('#decision-form').hidden = !isOpen;
   const confirmOpt = $('#decision-form option[value="CONFIRM_DANGER"]');
-  if (confirmOpt) confirmOpt.hidden = item.type !== 'REPORT_REVIEW';
-  $('#case-detail').hidden = false; $('#case-detail').scrollIntoView({ block: 'start' });
+  if (confirmOpt) { confirmOpt.hidden = !item.danger_review; confirmOpt.disabled = !item.danger_review; }
+  const acceptOpt = $('#decision-form option[value="ACCEPT"]');
+  acceptOpt.disabled = !!item.danger_review; acceptOpt.hidden = !!item.danger_review;
+  acceptOpt.textContent = item.type === 'DISPUTE' ? 'Terima sanggahan' : 'Setujui laporan';
+  $('#defer-danger').hidden = !item.danger_review;
+  updateDecisionForm(item);
+  $('#reason-audience').textContent = item.type === 'DISPUTE'
+    ? 'Pemohon dengan akses pelacakan dapat membaca alasan ini.'
+    : 'Alasan ini disimpan dalam audit staf.';
+  $('#case-detail').hidden = false;
+  $('#case-title').focus();
 }
-$('#decision-form').addEventListener('submit', event => { event.preventDefault(); const form = event.currentTarget; action(form.querySelector('button'), async () => { const current = state.selectedCase; if (!current) throw new Error('Pilih kasus lebih dulu.'); const input = Object.fromEntries(new FormData(form)); input.version = current.version; await api('/cases/' + encodeURIComponent(current.dispute_id || current.id), { method: 'PATCH', body: JSON.stringify(input) }); $('#case-detail').hidden = true; await loadCases(); status('Keputusan disimpan dan perubahan masuk sinkronisasi.'); }); });
+function openEvidenceLightbox(objectUrl, label, hash) {
+  const dlg = $('#evidence-lightbox');
+  $('#lightbox-title').textContent = label ? `Bukti · ${label}` : 'Pratinjau bukti gambar';
+  $('#lightbox-image').src = objectUrl;
+  $('#lightbox-meta').textContent = hash ? `SHA-256: ${hash} · Metadata EXIF telah dibersihkan` : 'Metadata EXIF telah dibersihkan';
+  if (!dlg.open) dlg.showModal();
+}
+$('#close-lightbox').addEventListener('click', () => { $('#evidence-lightbox').close(); });
+function reportEvidencePreview(reportID, hash = '', label = '') {
+  const details = node('details');
+  details.append(node('summary', 'Lihat tangkapan layar'));
+  let loaded = false;
+  async function fetchPreview(host) {
+    host.replaceChildren();
+    const msg = node('p', 'Memuat tangkapan layar…', 'muted');
+    msg.setAttribute('role', 'status');
+    host.append(msg);
+    const url = '/api/v1/admin/reports/' + encodeURIComponent(reportID) + '/evidence';
+    try {
+      const res = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
+      if (res.status === 403) {
+        await restoreSession(false);
+        throw new Error('Sesi staf berakhir. Masuk kembali untuk melihat lampiran.');
+      }
+      if (res.status === 404) {
+        throw new Error('Lampiran sudah dibersihkan sesuai retensi otomatis atau pelapor telah menghapus akunnya.');
+      }
+      if (!res.ok) throw new Error(`Gagal memuat lampiran (${res.status}).`);
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      state.evidenceUrls.push(objUrl);
+      const image = node('img');
+      image.alt = label ? `Tangkapan layar bukti untuk ${label}` : 'Tangkapan layar yang dilampirkan pelapor';
+      image.src = objUrl;
+      image.addEventListener('click', () => openEvidenceLightbox(objUrl, label, hash));
+      const controls = node('div', undefined, 'actions');
+      const zoomBtn = node('button', 'Perbesar (Lightbox)', 'quiet');
+      zoomBtn.type = 'button';
+      zoomBtn.addEventListener('click', () => openEvidenceLightbox(objUrl, label, hash));
+      const fullSize = node('a', 'Buka tab baru');
+      fullSize.href = url;
+      fullSize.target = '_blank';
+      fullSize.rel = 'noopener';
+      controls.append(zoomBtn, fullSize);
+      host.replaceChildren(image, controls);
+      if (hash) host.append(node('p', `SHA-256: ${hash.slice(0, 16)}…`, 'muted'));
+      loaded = true;
+    } catch (err) {
+      const errText = node('p', err.message || 'Tangkapan layar gagal dimuat.', 'preview-error');
+      errText.setAttribute('role', 'alert');
+      const retry = node('button', 'Coba muat ulang', 'quiet');
+      retry.type = 'button';
+      retry.addEventListener('click', () => fetchPreview(host));
+      host.replaceChildren(errText, retry);
+    }
+  }
+  const host = node('div');
+  details.append(host);
+  details.addEventListener('toggle', () => {
+    if (!details.isConnected || !details.open || loaded) return;
+    fetchPreview(host);
+  });
+  return details;
+}
+function decisionImpact(item, outcome) {
+  if (outcome === 'CONFIRM_DANGER') return `Konfirmasi label bahaya penipuan untuk ${item.phone_e164}. Label ini digunakan oleh proteksi panggilan di aplikasi.`;
+  if (outcome === 'NEEDS_INFO') return 'Kasus tetap terbuka untuk pemeriksaan lanjutan.';
+  if (outcome === 'ACCEPT') return item.type === 'DISPUTE'
+    ? 'Laporan hingga waktu pengajuan sanggahan dikeluarkan dari perhitungan reputasi.'
+    : 'Laporan disetujui dan reputasi nomor dihitung ulang.';
+  if (outcome === 'REJECT') return item.type === 'DISPUTE' ? 'Sanggahan ditolak.' :
+    item.danger_review ? 'Usulan konfirmasi bahaya ditolak.' : 'Laporan ditolak dan dikeluarkan dari perhitungan reputasi.';
+  return '';
+}
+function updateDecisionForm(item) {
+  const outcome = $('#decision-form').elements.outcome.value;
+  const fields = $('#danger-verification');
+  fields.hidden = fields.disabled = outcome !== 'CONFIRM_DANGER';
+  $('#decision-impact').textContent = decisionImpact(item, outcome);
+}
+$('#decision-form select[name="outcome"]').addEventListener('change', () => {
+  if (state.selectedCase) updateDecisionForm(state.selectedCase);
+});
+$('#defer-danger').addEventListener('click', () => {
+  if (!state.selectedCase) return;
+  const form = $('#decision-form');
+  form.elements.outcome.value = 'NEEDS_INFO';
+  updateDecisionForm(state.selectedCase);
+  form.elements.reason.focus();
+});
+$('#reload-conflict-case').addEventListener('click', () => {
+  if (!state.selectedCase) return;
+  const id = state.selectedCase.dispute_id || state.selectedCase.id;
+  action($('#reload-conflict-case'), () => openCase(id));
+});
+$('#decision-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const current = state.selectedCase;
+  if (!current || !form.reportValidity()) return;
+  const input = Object.fromEntries(new FormData(form));
+  if (input.outcome === 'CONFIRM_DANGER') {
+    const notes = input.verification_notes.trim().replace(/\s+/g, ' ');
+    const reason = input.reason.trim().replace(/\s+/g, ' ');
+    if (Array.from(notes).length < 30 || notes.toLowerCase() === reason.toLowerCase()) {
+      status('Isi catatan verifikasi minimal 30 karakter dan gunakan catatan yang berbeda dari alasan keputusan.', true);
+      form.elements.verification_notes.focus();
+      return;
+    }
+    if (!confirm(decisionImpact(current, input.outcome))) return;
+  }
+  $('#decision-conflict').hidden = true;
+  action(form.querySelector('button[type="submit"]'), async () => {
+    input.version = current.version;
+    try {
+      await api('/cases/' + encodeURIComponent(current.dispute_id || current.id), { method: 'PATCH', body: JSON.stringify(input) });
+    } catch (err) {
+      if (err.status === 409) {
+        $('#decision-conflict-text').textContent = err.message;
+        $('#decision-conflict').hidden = false;
+      }
+      throw err;
+    }
+    if (state.selectedCase === current) $('#case-detail').hidden = true;
+    await loadCases();
+    status('Keputusan disimpan.');
+  });
+});
 
 const reputationLabels = { CLEAN: 'Bersih', SUSPICIOUS: 'Mencurigakan', SPAM: 'Spam', DANGER_SCAM: 'Bahaya penipuan' };
 function maskedPhone(value) {
@@ -132,20 +476,84 @@ async function loadNumbers(offset = state.numberOffset, search = state.numberQue
 }
 async function openNumber(number) {
   const request = ++state.numberDetailRequests;
+  revokeEvidenceUrls();
   const data = await api('/numbers/' + encodeURIComponent(number));
   if (request !== state.numberDetailRequests || !state.role) return;
   const detail = $('#number-result');
   const phone = data.phone || {};
+  const verified = data.verified;
   const title = node('h3', number);
   title.tabIndex = -1;
+  detail.replaceChildren(title);
+  if (verified) {
+    detail.append(node('p', `Nomor terverifikasi resmi: ${verified.display_label} (${verified.kind}) · Berlaku sampai ${date(verified.expires_at)}`, 'verified-banner'));
+  }
   const summary = node('dl');
   for (const [label, value] of [
     ['Reputasi', reputationLabels[phone.reputation_level] || '—'],
+    ['Skor risiko', phone.risk_score ?? '—'],
     ['Kategori', phone.primary_category_label || '—'],
-    ['Jumlah laporan', phone.total_reports ?? 0],
+    ['Pelapor unik / total', `${phone.unique_reporters ?? 0} unik / ${phone.total_reports ?? 0} total`],
+    ['Daftar hitam resmi', phone.is_official_blacklisted ? 'Aktif' : 'Tidak'],
+    ['Konfirmasi bahaya moderator', phone.moderator_confirmed_danger ? `Aktif (${date(phone.moderator_confirmed_at)})` : 'Tidak'],
     ['Terakhir dilaporkan', date(phone.last_reported_at)]
   ]) summary.append(node('dt', label), node('dd', value));
-  detail.replaceChildren(title, summary, node('h4', 'Tag komunitas'));
+  detail.append(summary);
+
+  if (state.role === 'ADMIN') {
+    const box = node('section', undefined, 'override-panel');
+    box.append(node('h4', 'Override reputasi nomor (khusus ADMIN)'));
+    const form = node('form');
+    const fields = node('div', undefined, 'curation-fields');
+    const actLabel = node('label', 'Tindakan');
+    const actSelect = node('select');
+    actSelect.name = 'action';
+    for (const [val, txt] of [
+      ['SET_BLACKLIST', 'Tandai Daftar Hitam Resmi (DANGER_SCAM)'],
+      ['CLEAR_BLACKLIST', 'Cabut Daftar Hitam Resmi'],
+      ['REVOKE_DANGER', 'Cabut Konfirmasi Bahaya Moderator'],
+      ['RECOMPUTE', 'Hitung Ulang Reputasi & Sinkronkan']
+    ]) {
+      const opt = node('option', txt);
+      opt.value = val;
+      if (val === 'SET_BLACKLIST' && verified) opt.disabled = true;
+      actSelect.append(opt);
+    }
+    actLabel.append(actSelect);
+    const reasonLabel = node('label', 'Alasan & dasar override');
+    const reasonInput = node('input');
+    reasonInput.name = 'reason';
+    reasonInput.required = true;
+    reasonInput.maxLength = 1000;
+    reasonInput.placeholder = 'Contoh: Surat resmi Komdigi / koreksi konfirmasi keliru';
+    reasonLabel.append(reasonInput);
+    fields.append(actLabel, reasonLabel);
+    const actions = node('div', undefined, 'actions');
+    const submitBtn = node('button', 'Terapkan override', 'danger');
+    submitBtn.type = 'submit';
+    actions.append(submitBtn);
+    form.append(fields, actions);
+    form.addEventListener('submit', ev => {
+      ev.preventDefault();
+      const act = actSelect.value;
+      const reason = reasonInput.value.trim();
+      if (!reason) return;
+      if (!confirm(`Terapkan override ${act} pada ${number}? Perubahan akan dicatat ke audit dan disinkronkan ke perangkat Android.`)) return;
+      action(submitBtn, async () => {
+        await api('/numbers/' + encodeURIComponent(number) + '/override', {
+          method: 'POST',
+          body: JSON.stringify({ action: act, reason })
+        });
+        status('Override reputasi nomor berhasil diterapkan.');
+        await loadNumbers();
+        await openNumber(number);
+      });
+    });
+    box.append(form);
+    detail.append(box);
+  }
+
+  detail.append(node('h4', 'Tag komunitas'));
   if (phone.tags?.length) {
     const tags = node('ul');
     tags.append(...phone.tags.map(tag => node('li', `${tag.tag} · ${tag.count} suara`)));
@@ -153,23 +561,55 @@ async function openNumber(number) {
   } else {
     detail.append(node('p', 'Belum ada tag komunitas.', 'muted'));
   }
-  detail.append(node('h4', 'Laporan dan kasus'));
-  const evidence = node('ul');
-  for (const report of data.reports || []) {
-    evidence.append(node('li', [report.custom_tag || report.tag_name || report.category_code,
-      report.status, date(report.created_at)].filter(Boolean).join(' · ')));
+  detail.append(node('h4', 'Laporan dan bukti'));
+  const reportsList = data.reports || [];
+  if (reportsList.length) {
+    for (const report of reportsList) {
+      const art = node('article', undefined, 'case-report');
+      art.append(
+        node('h4', report.custom_tag || report.tag_name || report.category_code),
+        node('p', [reportStatuses[report.status] || report.status, report.call_type, date(report.created_at)].filter(Boolean).join(' · '), 'muted'),
+        node('p', report.occurred_on ? `Kejadian ${calendarDate(report.occurred_on)}` : 'Tanggal kejadian tidak dicantumkan.', 'muted'),
+        node('p', report.comment || 'Tanpa uraian kejadian.', 'report-comment')
+      );
+      if (report.has_evidence) {
+        art.append(reportEvidencePreview(report.id, report.evidence_hash, report.custom_tag || report.category_code));
+      }
+      detail.append(art);
+    }
+  } else {
+    detail.append(node('p', 'Belum ada laporan.', 'muted'));
   }
+  detail.append(node('h4', 'Kasus moderasi'));
+  const casesUl = node('ul');
   for (const item of data.cases || []) {
     const line = node('li');
-    const link = node('button', `Tinjau ${caseTypes[item.type] || 'kasus'} · ${caseStatuses[item.status] || item.status}`, 'quiet');
+    const link = node('button', `Tinjau ${caseTypeLabel(item)} · ${caseStatuses[item.status] || item.status}`, 'quiet');
+    link.type = 'button';
     link.addEventListener('click', () => action(link, async () => {
       tab('cases');
       await openCase(item.dispute_id || item.id);
     }));
     line.append(link);
-    evidence.append(line);
+    casesUl.append(line);
   }
-  detail.append(evidence.childElementCount ? evidence : node('p', 'Belum ada laporan atau kasus.', 'muted'));
+  detail.append(casesUl.childElementCount ? casesUl : node('p', 'Belum ada kasus moderasi.', 'muted'));
+
+  const auditList = data.audit || [];
+  detail.append(node('h4', 'Riwayat audit nomor'));
+  if (auditList.length) {
+    const aUl = node('ul');
+    for (const a of auditList) {
+      const li = node('li');
+      li.append(node('strong', caseAuditActions[a.action] || a.action), node('small', [a.actor, date(a.created_at)].filter(Boolean).join(' · ')));
+      if (a.reason) li.append(node('p', a.reason));
+      aUl.append(li);
+    }
+    detail.append(aUl);
+  } else {
+    detail.append(node('p', 'Belum ada catatan audit.', 'muted'));
+  }
+
   detail.hidden = false;
   title.focus();
 }
@@ -494,11 +934,177 @@ $('#delete-record').addEventListener('click', event => action(event.currentTarge
   status('Perubahan tersimpan.');
 }));
 $('#import-form').addEventListener('submit', event => { event.preventDefault(); const form = event.currentTarget; action(form.querySelector('button'), async () => { const data = new FormData(form); const dryRun = form.elements.dry_run.checked; const kind = data.get('kind'); data.delete('kind'); data.delete('dry_run'); const result = await api('/import?kind=' + encodeURIComponent(kind) + '&dry_run=' + dryRun, { method: 'POST', body: data }); $('#import-result').textContent = JSON.stringify(result, null, 2); status(dryRun ? 'Validasi selesai. Belum ada data disimpan.' : 'Impor selesai.'); }); });
-async function loadAudit() {
-  const data = items(await api('/audit?limit=100'));
-  const rows = data.map(item => { const row = node('tr'); row.append(node('td', date(item.at || item.created_at)), node('td', item.actor || item.actor_id), node('td', `${item.action} · ${item.target}`), node('td', item.reason)); return row; });
-  if (!rows.length) { const row = node('tr'); const cell = node('td', 'Belum ada perubahan staf.'); cell.colSpan = 4; row.append(cell); rows.push(row); } $('#audit-rows').replaceChildren(...rows);
+const caseAuditActions = { ACCEPT: 'Diterima', REJECT: 'Ditolak', NEEDS_INFO: 'Pemeriksaan lanjutan', CONFIRM_DANGER: 'Bahaya penipuan dikonfirmasi' };
+const verificationSources = { REPORT_EVIDENCE: 'Bukti dari laporan', INDEPENDENT_SOURCE: 'Sumber independen', STAFF_VERIFICATION: 'Pemeriksaan langsung oleh staf' };
+function appendVerificationDetails(target, entry) {
+  if (entry.verification_source) target.append(node('small', `Sumber verifikasi · ${verificationSources[entry.verification_source] || entry.verification_source}`));
+  if (entry.verification_notes) target.append(node('p', entry.verification_notes, 'verification-notes'));
 }
-$('#load-audit').addEventListener('click', event => action(event.currentTarget, loadAudit));
-$('#export-form').addEventListener('submit', event => { event.preventDefault(); const form = event.currentTarget; action(form.querySelector('button'), async () => { const query = new URLSearchParams(new FormData(form)); const response = await fetch('/api/v1/admin/export?' + query, { credentials: 'same-origin', cache: 'no-store' }); if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.message || 'Ekspor gagal.'); } const blob = await response.blob(); const url = URL.createObjectURL(blob); const link = node('a'); link.href = url; link.download = `calltag-${query.get('dataset')}.${query.get('format')}`; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); status('Rekap siap diunduh.'); }); });
+let audit = { request: 0, page: 0, cursors: [''], filters: '' };
+function resetAudit() {
+  audit = { request: audit.request + 1, page: 0, cursors: [''], filters: '' };
+  $('#audit-form').reset();
+  $('#audit-rows').replaceChildren();
+  $('#audit-page').textContent = '';
+  $('#audit-prev').hidden = true;
+  $('#audit-next').hidden = true;
+}
+function auditFilters(form) {
+  const params = new URLSearchParams();
+  const { target, actor, from, to } = Object.fromEntries(new FormData(form));
+  if (target.trim()) params.set('target', target.trim());
+  if (actor.trim()) params.set('actor', actor.trim());
+  if (from && to && from > to) throw new Error('Tanggal awal harus sebelum atau sama dengan tanggal akhir.');
+  if (from) params.set('from', new Date(from + 'T00:00:00').toISOString());
+  if (to) {
+    const end = new Date(to + 'T00:00:00');
+    end.setDate(end.getDate() + 1);
+    const lastMillisecond = new Date(end.getTime() - 1).toISOString();
+    params.set('to', lastMillisecond.replace('Z', '999999Z'));
+  }
+  return params.toString();
+}
+async function loadAudit(page = audit.page, filters = audit.filters) {
+  const request = ++audit.request;
+  const params = new URLSearchParams(filters);
+  params.set('limit', 100);
+  if (page) params.set('cursor', audit.cursors[page]);
+  const { data, headers } = await api('/audit?' + params, { includeHeaders: true });
+  if (request !== audit.request || state.role !== 'ADMIN') return;
+  const next = headers.get('X-Next-Cursor');
+  const cursors = audit.cursors.slice(0, page + 1);
+  if (next) cursors.push(next);
+  audit = { request, page, cursors, filters };
+  const rows = items(data).map(item => {
+    const row = node('tr');
+    const target = node('td');
+    target.append(node('div', item.action), node('small', item.target));
+    const reason = node('td', item.reason);
+    appendVerificationDetails(reason, item);
+    row.append(node('td', date(item.created_at)), node('td', item.actor), target, reason);
+    return row;
+  });
+  if (!rows.length) {
+    const row = node('tr');
+    const cell = node('td', 'Tidak ada perubahan untuk filter ini.');
+    cell.colSpan = 4;
+    row.append(cell);
+    rows.push(row);
+  }
+  $('#audit-rows').replaceChildren(...rows);
+  $('#audit-page').textContent = `Halaman ${page + 1}`;
+  $('#audit-prev').hidden = page === 0;
+  $('#audit-next').hidden = !next;
+}
+$('#audit-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  action(form.querySelector('button'), () => loadAudit(0, auditFilters(form)));
+});
+$('#audit-prev').addEventListener('click', event => action(event.currentTarget, () => loadAudit(audit.page - 1)));
+$('#audit-next').addEventListener('click', event => action(event.currentTarget, () => loadAudit(audit.page + 1)));
+$('#export-form').addEventListener('submit', event => { event.preventDefault(); const form = event.currentTarget; action(form.querySelector('button'), async () => { const query = new URLSearchParams(new FormData(form)); const response = await fetch('/api/v1/admin/export?' + query, { credentials: 'same-origin', cache: 'no-store' }); if (!response.ok) { if (response.status === 403) await restoreSession(false); const body = await response.json().catch(() => ({})); throw new Error(body.message || 'Ekspor gagal.'); } const blob = await response.blob(); const url = URL.createObjectURL(blob); const link = node('a'); link.href = url; link.download = `calltag-${query.get('dataset')}.${query.get('format')}`; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); status('Rekap siap diunduh.'); }); });
+
+function showOneTimeTOTP(provision) {
+  $('#totp-username').textContent = '@' + (provision.username || '');
+  $('#totp-secret').textContent = provision.totp_secret || '';
+  $('#totp-uri').textContent = provision.otpauth_uri || '';
+  $('#staff-totp-output').hidden = false;
+}
+$('#copy-totp-secret').addEventListener('click', async () => {
+  const secret = $('#totp-secret').textContent;
+  if (!secret) return;
+  try { await navigator.clipboard.writeText(secret); status('Kode Base32 TOTP disalin.'); } catch { status('Gagal menyalin otomatis; salin secara manual.', true); }
+});
+$('#close-totp-output').addEventListener('click', () => {
+  $('#totp-secret').textContent = '';
+  $('#totp-uri').textContent = '';
+  $('#staff-totp-output').hidden = true;
+});
+async function loadStaff() {
+  if (state.role !== 'ADMIN') return;
+  const request = ++state.staffRequests;
+  const list = await api('/staff');
+  if (request !== state.staffRequests || state.role !== 'ADMIN') return;
+  const rows = items(list).map(member => {
+    const row = node('tr');
+    const acts = node('td');
+    const wrap = node('div', undefined, 'table-actions');
+    const nextRole = member.role === 'ADMIN' ? 'MOD' : 'ADMIN';
+    const roleBtn = node('button', `Ubah ke ${nextRole}`, 'quiet');
+    roleBtn.type = 'button';
+    roleBtn.addEventListener('click', () => {
+      const reason = prompt(`Alasan mengubah peran @${member.username} menjadi ${nextRole}:`);
+      if (!reason || !reason.trim()) return;
+      action(roleBtn, async () => {
+        await api('/staff/' + encodeURIComponent(member.id), { method: 'PATCH', body: JSON.stringify({ role: nextRole, reason: reason.trim() }) });
+        await loadStaff();
+        status(`Peran @${member.username} diperbarui menjadi ${nextRole}.`);
+      });
+    });
+    const toggleBtn = node('button', member.active ? 'Nonaktifkan' : 'Aktifkan', member.active ? 'danger' : 'quiet');
+    toggleBtn.type = 'button';
+    if (member.id === state.id && member.active) toggleBtn.disabled = true;
+    toggleBtn.addEventListener('click', () => {
+      const nextActive = !member.active;
+      const reason = prompt(`Alasan ${nextActive ? 'mengaktifkan' : 'menonaktifkan'} @${member.username}:`);
+      if (!reason || !reason.trim()) return;
+      action(toggleBtn, async () => {
+        await api('/staff/' + encodeURIComponent(member.id), { method: 'PATCH', body: JSON.stringify({ active: nextActive, reason: reason.trim() }) });
+        await loadStaff();
+        status(`Status @${member.username} diperbarui.`);
+      });
+    });
+    const totpBtn = node('button', 'Reset TOTP', 'quiet');
+    totpBtn.type = 'button';
+    totpBtn.addEventListener('click', () => {
+      const reason = prompt(`Alasan reset autentikator TOTP @${member.username}:`);
+      if (!reason || !reason.trim()) return;
+      action(totpBtn, async () => {
+        const res = await api('/staff/' + encodeURIComponent(member.id) + '/reset-totp', { method: 'POST', body: JSON.stringify({ reason: reason.trim() }) });
+        showOneTimeTOTP(res);
+        status(`TOTP @${member.username} direset dan sesi lama dicabut.`);
+      });
+    });
+    wrap.append(roleBtn, toggleBtn, totpBtn);
+    acts.append(wrap);
+    row.append(
+      node('td', '@' + member.username + (member.id === state.id ? ' (Anda)' : '')),
+      node('td', member.role),
+      node('td', member.active ? 'Aktif' : 'Nonaktif'),
+      acts
+    );
+    return row;
+  });
+  if (!rows.length) {
+    const row = node('tr');
+    const cell = node('td', 'Belum ada akun staf.');
+    cell.colSpan = 4;
+    row.append(cell);
+    rows.push(row);
+  }
+  $('#staff-rows').replaceChildren(...rows);
+}
+$('#create-staff-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  action(form.querySelector('button[type="submit"]'), async () => {
+    const body = Object.fromEntries(new FormData(form));
+    const created = await api('/staff', { method: 'POST', body: JSON.stringify(body) });
+    form.reset();
+    showOneTimeTOTP(created);
+    await loadStaff();
+    status(`Akun staf @${created.username} berhasil dibuat.`);
+  });
+});
+$('#password-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  action(form.querySelector('button[type="submit"]'), async () => {
+    const body = Object.fromEntries(new FormData(form));
+    await api('/auth/password', { method: 'POST', body: JSON.stringify(body) });
+    form.reset();
+    status('Kata sandi Anda berhasil diperbarui.');
+  });
+});
 restoreSession();

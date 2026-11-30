@@ -24,3 +24,14 @@ type StaffPrincipal struct {
 	Role      string `json:"role"`
 	CSRFToken string `json:"csrf_token"`
 }
+type StaffSummary struct {
+	ID       string `json:"id"`
+	Username string `json:"username"`
+	Role     string `json:"role"`
+	Active   bool   `json:"active"`
+}
+type StaffProvisionResponse struct {
+	StaffSummary
+	TOTPSecret string `json:"totp_secret"`
+	OTPAuthURI string `json:"otpauth_uri"`
+}

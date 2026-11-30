@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
 	"github.com/CallTag/backend/config"
 	"github.com/CallTag/backend/helper"
 	"github.com/CallTag/backend/model"
@@ -45,6 +46,53 @@ func TestAdminCasesAuthorizationAndVersionConflict(t *testing.T) {
 	}
 	if w := request("GET", "/api/v1/admin/cases?limit=501", ""); w.Code != 400 {
 		t.Fatal(w.Code, w.Body.String())
+	}
+	for _, query := range []string{"offset=-1", "offset=abc", "overdue=invalid"} {
+		if w := request("GET", "/api/v1/admin/cases?"+query, ""); w.Code != 400 {
+			t.Errorf("invalid %s: %d %s", query, w.Code, w.Body.String())
+		}
+	}
+	for _, tc := range []struct {
+		query, want string
+	}{
+		{"type=DISPUTE&offset=1&limit=1", `"items":[]`},
+		{"type=DISPUTE&offset=1&limit=1", `"total":1`},
+		{"type=DISPUTE&overdue=true", `"items":[]`},
+	} {
+		if w := request("GET", "/api/v1/admin/cases?"+tc.query, ""); w.Code != 200 || !strings.Contains(w.Body.String(), tc.want) {
+			t.Errorf("query %s: expected %s in response, got %d %s", tc.query, tc.want, w.Code, w.Body.String())
+		}
+	}
+	report, _, _, err := config.CreateReportWithIdempotency(ctx, model.SpamReport{
+		PhoneE164: "+6287772223355", ReporterUserID: "private-reporter", CategoryCode: model.CategoryTelemarketing,
+		CustomTag: "Penawaran", ReporterTrustSnapshot: 1,
+	}, "private-idempotency-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := request("GET", "/api/v1/admin/cases?status=ACTIVE", "")
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	var payload struct {
+		Data struct {
+			RecentReports []model.AdminRecentReport `json:"recent_reports"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, row := range payload.Data.RecentReports {
+		if row.ID == report.ID && row.PhoneE164 == report.PhoneE164 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("saved report absent from authenticated admin response")
+	}
+	if strings.Contains(w.Body.String(), "private-reporter") || strings.Contains(w.Body.String(), "private-idempotency-key") {
+		t.Fatal("private report data leaked")
 	}
 	if w := request("GET", "/api/v1/admin/cases?type=DISPUTE", ""); w.Code != 200 || !strings.Contains(w.Body.String(), "queue_count") {
 		t.Fatal(w.Code, w.Body.String())

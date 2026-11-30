@@ -7,9 +7,12 @@ import (
 	"github.com/CallTag/backend/config"
 	"github.com/CallTag/backend/helper"
 	"github.com/CallTag/backend/model"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"strings"
 	"sync"
 	"time"
 )
@@ -68,18 +71,55 @@ func ResetStaffLoginLimiterForTest() {
 	staffLoginWindows = map[string]staffLoginWindow{}
 }
 
-// RemoteAddr is the trusted transport peer. Forwarding headers cannot choose the rate-limit key.
-func allowStaffLogin(r *http.Request, now time.Time) bool {
-	ip, _, err := net.SplitHostPort(r.RemoteAddr)
+const maxStaffLoginWindowEntries = 10000
+
+func staffClientIP(r *http.Request) string {
+	ip, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
 	if err != nil {
-		ip = r.RemoteAddr
+		ip = strings.TrimSpace(r.RemoteAddr)
 	}
-	if parsed := net.ParseIP(ip); parsed != nil {
-		ip = parsed.String()
+	peerIP := net.ParseIP(ip)
+	if peerIP != nil {
+		ip = peerIP.String()
+	}
+	// Hanya baca X-Forwarded-For apabila peer berada pada TRUSTED_PROXY_CIDRS yang dikonfigurasi eksplisit.
+	if peerIP != nil {
+		if trusted := strings.TrimSpace(os.Getenv("TRUSTED_PROXY_CIDRS")); trusted != "" && ipInCIDRList(peerIP, trusted) {
+			parts := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+			for i := len(parts) - 1; i >= 0; i-- {
+				cand := net.ParseIP(strings.TrimSpace(parts[i]))
+				if cand != nil && !ipInCIDRList(cand, trusted) {
+					return cand.String()
+				}
+			}
+		}
 	}
 	if ip == "" {
-		ip = "unknown"
+		return "unknown"
 	}
+	return ip
+}
+
+func ipInCIDRList(ip net.IP, raw string) bool {
+	for _, token := range strings.Split(raw, ",") {
+		entry := strings.TrimSpace(token)
+		if entry == "" {
+			continue
+		}
+		if strings.Contains(entry, "/") {
+			if _, network, err := net.ParseCIDR(entry); err == nil && network.Contains(ip) {
+				return true
+			}
+		} else if parsed := net.ParseIP(entry); parsed != nil && parsed.Equal(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// RemoteAddr is the trusted transport peer unless TRUSTED_PROXY_CIDRS explicitly matches it.
+func allowStaffLogin(r *http.Request, now time.Time) bool {
+	ip := staffClientIP(r)
 	staffLoginMu.Lock()
 	defer staffLoginMu.Unlock()
 	for key, value := range staffLoginWindows {
@@ -87,7 +127,20 @@ func allowStaffLogin(r *http.Request, now time.Time) bool {
 			delete(staffLoginWindows, key)
 		}
 	}
-	win := staffLoginWindows[ip]
+	win, exists := staffLoginWindows[ip]
+	if !exists && len(staffLoginWindows) >= maxStaffLoginWindowEntries {
+		var oldestKey string
+		var oldestTime time.Time
+		for k, v := range staffLoginWindows {
+			if oldestKey == "" || v.Start.Before(oldestTime) {
+				oldestKey = k
+				oldestTime = v.Start
+			}
+		}
+		if oldestKey != "" {
+			delete(staffLoginWindows, oldestKey)
+		}
+	}
 	if win.Start.IsZero() {
 		win.Start = now
 	}
@@ -180,16 +233,19 @@ func StaffLogout(w http.ResponseWriter, r *http.Request) {
 	cookie, _ := r.Cookie(helper.StaffCookieName)
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	if err := config.RecordAdminAudit(ctx, principal.ID, "STAFF_LOGOUT", "staff_session", "Staff requested logout", nil, nil); err != nil {
-		staffJSON(w, 503, "Pencatatan audit gagal", nil)
-		return
-	}
-	if err := config.RevokeStaffSession(ctx, cookie.Value); err != nil {
-		staffJSON(w, 503, "Pencabutan sesi gagal", nil)
-		return
-	}
 	expired := staffCookie(r, "", time.Unix(1, 0))
 	expired.MaxAge = -1
 	http.SetCookie(w, expired)
+	var revokeErr error
+	if cookie != nil && cookie.Value != "" {
+		revokeErr = config.RevokeStaffSession(ctx, cookie.Value)
+	}
+	if err := config.RecordAdminAudit(ctx, principal.ID, "STAFF_LOGOUT", "staff_session", "Staff requested logout", nil, nil); err != nil {
+		log.Printf("[controller/staff_auth] Peringatan: audit logout staf gagal dicatat: %v", err)
+	}
+	if revokeErr != nil {
+		staffJSON(w, 503, "Pencabutan sesi gagal", nil)
+		return
+	}
 	staffJSON(w, 200, "Logout berhasil", nil)
 }

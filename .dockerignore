@@ -1,0 +1,15 @@
+.git
+.github
+.env
+.env.*
+!.env.example
+*.test
+*.out
+coverage.*
+*.coverprofile
+tmp/
+dist/
+deploy/
+docker-compose*.yml
+README.md
+

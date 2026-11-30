@@ -85,6 +85,7 @@ type PhoneTag struct {
 	PrimaryCategoryLabel     string             `json:"primary_category_label" bson:"primary_category_label"`
 	IsDanger                 bool               `json:"is_danger" bson:"is_danger"`
 	ModeratorConfirmedDanger bool               `json:"moderator_confirmed_danger" bson:"moderator_confirmed_danger"`
+	ModeratorConfirmedAt     *time.Time         `json:"moderator_confirmed_at,omitempty" bson:"moderator_confirmed_at,omitempty"`
 	PendingDangerReview      bool               `json:"pending_danger_review" bson:"pending_danger_review"`
 	TopCommunityLabel        string             `json:"top_community_label" bson:"top_community_label"`
 	Tags                     []TagCount         `json:"tags" bson:"tags"`
@@ -118,6 +119,10 @@ type SpamReport struct {
 	AppliedWeight         float64            `json:"applied_weight" bson:"applied_weight"`
 	Status                string             `json:"status" bson:"status"`
 	CreatedAt             time.Time          `json:"created_at" bson:"created_at"`
+	OccurredOn            string             `json:"-" bson:"occurred_on,omitempty"`
+	EvidenceHash          string             `json:"-" bson:"evidence_hash,omitempty"`
+	EvidenceExpiresAt     *time.Time         `json:"-" bson:"evidence_expires_at,omitempty"`
+	DedupSubjectHash      string             `json:"-" bson:"dedup_subject_hash,omitempty"`
 }
 
 // EmergencyContactDetails menyimpan kontak telepon PSTN/seluler dan WhatsApp instansi darurat.
@@ -202,12 +207,14 @@ type AuthLoginResponse struct {
 
 // ReportRequest adalah payload request untuk POST /api/v1/reports.
 type ReportRequest struct {
-	Phone        string       `json:"phone"`
-	CategoryCode CategoryCode `json:"category_code"`
-	CustomTag    string       `json:"custom_tag"`
-	TagName      string       `json:"tag_name"`
-	Comment      string       `json:"comment"`
-	CallType     string       `json:"call_type"`
+	Phone         string       `json:"phone"`
+	CategoryCode  CategoryCode `json:"category_code"`
+	CustomTag     string       `json:"custom_tag"`
+	TagName       string       `json:"tag_name"`
+	Comment       string       `json:"comment"`
+	CallType      string       `json:"call_type"`
+	OccurredOn    string       `json:"occurred_on,omitempty"`
+	EvidenceImage string       `json:"evidence_image,omitempty"`
 }
 
 // ReportResponse adalah payload response setelah berhasil mengirim laporan ke POST /api/v1/reports.
@@ -219,27 +226,30 @@ type ReportResponse struct {
 
 // LookupResponse adalah payload response untuk GET /api/v1/phones/{e164}.
 type LookupResponse struct {
-	VerifiedLabel         string          `json:"verified_label,omitempty"`
-	VerifiedSourceURL     string          `json:"verified_source_url,omitempty"`
-	VerifiedAt            *time.Time      `json:"verified_at,omitempty"`
-	PhoneE164             string          `json:"phone_e164"`
-	Carrier               string          `json:"carrier"`
-	Found                 bool            `json:"found"`
-	ReputationLevel       ReputationLevel `json:"reputation_level"`
-	RiskScore             float64         `json:"risk_score"`
-	SpamScore             float64         `json:"spam_score"`
-	IsDanger              bool            `json:"is_danger"`
-	IsOfficialBlacklisted bool            `json:"is_official_blacklisted"`
-	IsWhitelistedVerified bool            `json:"is_whitelisted_verified"`
-	PrimaryCategory       CategoryCode    `json:"primary_category,omitempty"`
-	PrimaryCategoryLabel  string          `json:"primary_category_label,omitempty"`
-	TopCommunityLabel     string          `json:"top_community_label,omitempty"`
-	Tags                  []TagCount      `json:"tags"`
-	CategoryBreakdown     map[string]int  `json:"category_breakdown"`
-	UniqueReporters       int             `json:"unique_reporters"`
-	TotalReports          int             `json:"total_reports"`
-	RecentReports         []SpamReport    `json:"recent_reports,omitempty"`
-	LastReportedAt        *time.Time      `json:"last_reported_at,omitempty"`
+	VerifiedLabel            string          `json:"verified_label,omitempty"`
+	VerifiedSourceURL        string          `json:"verified_source_url,omitempty"`
+	VerifiedAt               *time.Time      `json:"verified_at,omitempty"`
+	PhoneE164                string          `json:"phone_e164"`
+	Carrier                  string          `json:"carrier"`
+	Found                    bool            `json:"found"`
+	ReputationLevel          ReputationLevel `json:"reputation_level"`
+	RiskScore                float64         `json:"risk_score"`
+	SpamScore                float64         `json:"spam_score"`
+	IsDanger                 bool            `json:"is_danger"`
+	PendingDangerReview      bool            `json:"pending_danger_review"`
+	ModeratorConfirmedDanger bool            `json:"moderator_confirmed_danger"`
+	ModeratorConfirmedAt     *time.Time      `json:"moderator_confirmed_at,omitempty"`
+	IsOfficialBlacklisted    bool            `json:"is_official_blacklisted"`
+	IsWhitelistedVerified    bool            `json:"is_whitelisted_verified"`
+	PrimaryCategory          CategoryCode    `json:"primary_category,omitempty"`
+	PrimaryCategoryLabel     string          `json:"primary_category_label,omitempty"`
+	TopCommunityLabel        string          `json:"top_community_label,omitempty"`
+	Tags                     []TagCount      `json:"tags"`
+	CategoryBreakdown        map[string]int  `json:"category_breakdown"`
+	UniqueReporters          int             `json:"unique_reporters"`
+	TotalReports             int             `json:"total_reports"`
+	RecentReports            []SpamReport    `json:"recent_reports,omitempty"`
+	LastReportedAt           *time.Time      `json:"last_reported_at,omitempty"`
 }
 
 // PhoneReportsResponse adalah payload response untuk GET /api/v1/phones/{e164}/reports.
@@ -311,6 +321,8 @@ type DisputeRequest struct {
 
 // ModerationCase merepresentasikan dokumen sanggahan dan kasus moderasi pada koleksi "moderation_cases".
 type ModerationCase struct {
+	ReportID          primitive.ObjectID `json:"report_id,omitempty" bson:"report_id,omitempty"`
+	DangerReview      bool               `json:"danger_review" bson:"-"`
 	Decision          *AdminDecision     `json:"-" bson:"admin_decision,omitempty"`
 	ID                primitive.ObjectID `json:"id" bson:"_id,omitempty"`
 	DisputeID         string             `json:"dispute_id" bson:"dispute_id"`
@@ -325,6 +337,7 @@ type ModerationCase struct {
 	ResolutionNotes   string             `json:"resolution_notes,omitempty" bson:"resolution_notes,omitempty"`
 	Version           int                `json:"version" bson:"version"`
 	SubmittedAt       time.Time          `json:"submitted_at" bson:"submitted_at"`
+	DeadlineAt        *time.Time         `json:"deadline_at,omitempty" bson:"-"`
 	UpdatedAt         time.Time          `json:"updated_at" bson:"updated_at"`
 }
 

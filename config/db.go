@@ -1,9 +1,12 @@
 package config
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -87,10 +90,13 @@ func InitDatabase() {
 	if err := EnsureIndexesAndSeed(ctx); err != nil {
 		log.Fatalf("[config/db] Gagal menyiapkan index atau seed MongoDB (APP_ENV=%s): %v", GetAppEnv(), err)
 	}
+	StartReportReviewBackfill(MongoDB, reportBackfillStartupTimeout)
 }
 
 // ResetMemoryForTest mengembalikan seluruh state in-memory ke kondisi seed awal yang bersih untuk unit/integration test.
 func ResetMemoryForTest() {
+	StopMaintenanceScheduler()
+	stopReportReviewBackfill()
 	ResetStaffForTest()
 	memMu.Lock()
 	MongoConnected = false
@@ -99,6 +105,8 @@ func ResetMemoryForTest() {
 	memUsers = make(map[string]model.User)
 	memPhoneTags = make(map[string]model.PhoneTag)
 	memSpamReports = make(map[string][]model.SpamReport)
+	memReportEvidence = make(map[primitive.ObjectID][]byte)
+	memReportEvidenceExpires = make(map[primitive.ObjectID]time.Time)
 	memEmergency = nil
 	memOfficialChannels = nil
 	memVerifiedNumbers = make(map[string]model.VerifiedNumber)
@@ -263,6 +271,26 @@ func EnsureIndexesAndSeed(ctx context.Context) error {
 				SetName("idx_reports_dedup_window").
 				SetPartialFilterExpression(bson.M{"window_key": bson.M{"$gt": 0}}),
 		},
+		{
+			Keys:    bson.D{{Key: "reporter_user_id", Value: 1}, {Key: "created_at", Value: -1}},
+			Options: options.Index().SetName("idx_reports_reporter_created"),
+		},
+		{
+			Keys:    bson.D{{Key: "created_at", Value: -1}, {Key: "_id", Value: -1}},
+			Options: options.Index().SetName("idx_reports_created_desc"),
+		},
+		{
+			Keys: bson.D{{Key: "evidence_expires_at", Value: 1}},
+			Options: options.Index().
+				SetName("idx_reports_evidence_expiry").
+				SetPartialFilterExpression(bson.M{"evidence_expires_at": bson.M{"$exists": true}}),
+		},
+		{
+			Keys: bson.D{{Key: "dedup_subject_hash", Value: 1}, {Key: "created_at", Value: -1}},
+			Options: options.Index().
+				SetName("idx_reports_dedup_subject").
+				SetPartialFilterExpression(bson.M{"dedup_subject_hash": bson.M{"$gt": ""}}),
+		},
 	}); err != nil {
 		return err
 	}
@@ -280,6 +308,12 @@ func EnsureIndexesAndSeed(ctx context.Context) error {
 		{
 			Keys:    bson.D{{Key: "submitter_id", Value: 1}, {Key: "submitted_at", Value: -1}},
 			Options: options.Index().SetName("idx_modcases_submitter_time"),
+		},
+		{
+			Keys: bson.D{{Key: "admin_decision.done", Value: 1}},
+			Options: options.Index().
+				SetName("idx_modcases_pending_decision").
+				SetPartialFilterExpression(bson.M{"admin_decision.done": false}),
 		},
 	}); err != nil {
 		return err
@@ -538,7 +572,7 @@ func GetPhoneLookup(ctx context.Context, phoneE164 string) (*model.PhoneTag, []m
 		pt.SpamScore = pt.RiskScore
 
 		var reports []model.SpamReport
-		opts := options.Find().SetSort(bson.D{{Key: "created_at", Value: -1}}).SetLimit(10)
+		opts := options.Find().SetSort(bson.D{{Key: "created_at", Value: -1}}).SetLimit(10).SetProjection(reportWithoutEvidenceJPEG)
 		cur, err := MongoDB.Collection(ColSpamReports).Find(ctx, bson.M{"phone_e164": phoneE164}, opts)
 		if err == nil {
 			_ = cur.All(ctx, &reports)
@@ -568,34 +602,33 @@ func GetPhoneLookup(ctx context.Context, phoneE164 string) (*model.PhoneTag, []m
 
 func phoneTagBsonSet(aggregated model.PhoneTag) bson.M {
 	return bson.M{
-		"phone_e164":                 aggregated.PhoneE164,
-		"country_code":               aggregated.CountryCode,
-		"carrier":                    aggregated.Carrier,
-		"reputation_level":           aggregated.ReputationLevel,
-		"risk_score":                 aggregated.SpamScore,
-		"primary_category":           aggregated.PrimaryCategory,
-		"primary_category_label":     aggregated.PrimaryCategoryLabel,
-		"is_danger":                  aggregated.IsDanger,
-		"moderator_confirmed_danger": aggregated.ModeratorConfirmedDanger,
-		"pending_danger_review":      aggregated.PendingDangerReview,
-		"top_community_label":        aggregated.TopCommunityLabel,
-		"tags":                       aggregated.Tags,
-		"category_breakdown":         aggregated.CategoryBreakdown,
-		"unique_reporters":           aggregated.UniqueReporters,
-		"total_reports":              aggregated.TotalReports,
-		"is_official_blacklisted":    aggregated.IsOfficialBlacklisted,
-		"is_whitelisted_verified":    aggregated.IsWhitelistedVerified,
-		"sync_version":               aggregated.SyncVersion,
-		"first_reported_at":          aggregated.FirstReportedAt,
-		"last_reported_at":           aggregated.LastReportedAt,
-		"last_activity_at":           aggregated.LastActivityAt,
-		"expires_at":                 aggregated.ExpiresAt,
-		"updated_at":                 aggregated.UpdatedAt,
+		"phone_e164":              aggregated.PhoneE164,
+		"country_code":            aggregated.CountryCode,
+		"carrier":                 aggregated.Carrier,
+		"reputation_level":        aggregated.ReputationLevel,
+		"risk_score":              aggregated.SpamScore,
+		"primary_category":        aggregated.PrimaryCategory,
+		"primary_category_label":  aggregated.PrimaryCategoryLabel,
+		"is_danger":               aggregated.IsDanger,
+		"pending_danger_review":   aggregated.PendingDangerReview,
+		"top_community_label":     aggregated.TopCommunityLabel,
+		"tags":                    aggregated.Tags,
+		"category_breakdown":      aggregated.CategoryBreakdown,
+		"unique_reporters":        aggregated.UniqueReporters,
+		"total_reports":           aggregated.TotalReports,
+		"is_official_blacklisted": aggregated.IsOfficialBlacklisted,
+		"is_whitelisted_verified": aggregated.IsWhitelistedVerified,
+		"sync_version":            aggregated.SyncVersion,
+		"first_reported_at":       aggregated.FirstReportedAt,
+		"last_reported_at":        aggregated.LastReportedAt,
+		"last_activity_at":        aggregated.LastActivityAt,
+		"expires_at":              aggregated.ExpiresAt,
+		"updated_at":              aggregated.UpdatedAt,
 	}
 }
 
 func recomputePhoneTagMongo(ctx context.Context, repCol, ptCol *mongo.Collection, phoneE164 string) (model.PhoneTag, error) {
-	cur, err := repCol.Find(ctx, bson.M{"phone_e164": phoneE164})
+	cur, err := repCol.Find(ctx, bson.M{"phone_e164": phoneE164}, options.Find().SetProjection(reportWithoutEvidenceJPEG))
 	if err != nil {
 		return model.PhoneTag{}, err
 	}
@@ -610,6 +643,14 @@ func recomputePhoneTagMongo(ctx context.Context, repCol, ptCol *mongo.Collection
 	var existingPtr *model.PhoneTag
 	if err := ptCol.FindOne(ctx, bson.M{"phone_e164": phoneE164}).Decode(&existing); err == nil {
 		existingPtr = &existing
+	}
+	if activeVerified, vErr := GetActiveVerifiedNumber(ctx, phoneE164, time.Now().UTC()); vErr == nil {
+		if existingPtr == nil && activeVerified != nil {
+			existing = model.PhoneTag{PhoneE164: phoneE164, IsWhitelistedVerified: true}
+			existingPtr = &existing
+		} else if existingPtr != nil {
+			existingPtr.IsWhitelistedVerified = activeVerified != nil
+		}
 	}
 
 	nextSync := time.Now().Unix()
@@ -643,6 +684,9 @@ func recomputePhoneTagMongo(ctx context.Context, repCol, ptCol *mongo.Collection
 }
 
 func getCurrentPhoneTagMongo(ctx context.Context, repCol, ptCol *mongo.Collection, phoneE164 string) (model.PhoneTag, error) {
+	if err := backfillPhoneReportCases(ctx, phoneE164); err != nil {
+		return model.PhoneTag{}, err
+	}
 	var current model.PhoneTag
 	if err := ptCol.FindOne(ctx, bson.M{"phone_e164": phoneE164}).Decode(&current); err == nil {
 		current.SpamScore = current.RiskScore
@@ -661,6 +705,51 @@ func CreateReportAndAggregate(ctx context.Context, report model.SpamReport) (mod
 // melakukan deduplikasi 30 hari, serta mengagregasi ulang skor di PhoneTags.
 // Nilai balik bool (created) bernilai true jika dokumen baru disimpan, dan false jika merupakan replay/duplikat dalam 30 hari.
 func CreateReportWithIdempotency(ctx context.Context, report model.SpamReport, idempotencyKey string) (*model.SpamReport, model.PhoneTag, bool, error) {
+	return CreateReportWithEvidence(ctx, report, idempotencyKey, nil)
+}
+
+func resolveReporterDedupSubjectHashMongo(ctx context.Context, reporterID string) string {
+	objID, err := primitive.ObjectIDFromHex(strings.TrimSpace(reporterID))
+	if err != nil {
+		return ""
+	}
+	var owner struct {
+		GoogleSub    string `bson:"google_sub"`
+		DeviceIDHash string `bson:"device_id_hash"`
+	}
+	if err := MongoDB.Collection(ColUsers).FindOne(
+		ctx,
+		bson.M{"_id": objID},
+		options.FindOne().SetProjection(bson.M{"google_sub": 1, "device_id_hash": 1, "_id": 0}),
+	).Decode(&owner); err != nil {
+		return ""
+	}
+	if strings.TrimSpace(owner.GoogleSub) != "" {
+		return "sub_" + helper.HashValue("dedup_sub:"+strings.TrimSpace(owner.GoogleSub))[:24]
+	}
+	if strings.TrimSpace(owner.DeviceIDHash) != "" {
+		return "dev_" + helper.HashValue("dedup_dev:"+strings.TrimSpace(owner.DeviceIDHash))[:24]
+	}
+	return ""
+}
+
+func resolveReporterDedupSubjectHashMemLocked(reporterID string) string {
+	for _, u := range memUsers {
+		if u.ID.Hex() == reporterID {
+			if strings.TrimSpace(u.GoogleSub) != "" {
+				return "sub_" + helper.HashValue("dedup_sub:"+strings.TrimSpace(u.GoogleSub))[:24]
+			}
+			if strings.TrimSpace(u.DeviceIDHash) != "" {
+				return "dev_" + helper.HashValue("dedup_dev:"+strings.TrimSpace(u.DeviceIDHash))[:24]
+			}
+			break
+		}
+	}
+	return ""
+}
+
+// CreateReportWithEvidence accepts a normalized JPEG and saves it only on first submission.
+func CreateReportWithEvidence(ctx context.Context, report model.SpamReport, idempotencyKey string, evidenceJPEG []byte) (*model.SpamReport, model.PhoneTag, bool, error) {
 	now := time.Now().UTC()
 	const windowSeconds int64 = 30 * 24 * 3600
 	windowKey := now.Unix() / windowSeconds
@@ -677,10 +766,29 @@ func CreateReportWithIdempotency(ctx context.Context, report model.SpamReport, i
 	report.WindowKey = windowKey
 	report.Status = "VALIDATED"
 	report.CreatedAt = now
+	report.EvidenceHash = ""
+	report.EvidenceExpiresAt = nil
+	if len(evidenceJPEG) != 0 {
+		hash := sha256.Sum256(evidenceJPEG)
+		report.EvidenceHash = hex.EncodeToString(hash[:])
+		exp := now.Add(ReportEvidenceDefaultRetention)
+		report.EvidenceExpiresAt = &exp
+	}
 
 	if MongoConnected && MongoDB != nil {
 		repCol := MongoDB.Collection(ColSpamReports)
 		ptCol := MongoDB.Collection(ColPhoneTags)
+		withoutImage := options.FindOne().SetProjection(reportWithoutEvidenceJPEG)
+		if report.DedupSubjectHash == "" {
+			report.DedupSubjectHash = resolveReporterDedupSubjectHashMongo(ctx, report.ReporterUserID)
+		}
+		reporterIdentityMatch := bson.M{"reporter_user_id": report.ReporterUserID}
+		if report.DedupSubjectHash != "" {
+			reporterIdentityMatch = bson.M{"$or": []bson.M{
+				{"reporter_user_id": report.ReporterUserID},
+				{"dedup_subject_hash": report.DedupSubjectHash},
+			}}
+		}
 
 		// 1. Cek idempotency_key terlebih dahulu (sebelum memotong kuota)
 		if idempotencyKey != "" {
@@ -688,7 +796,7 @@ func CreateReportWithIdempotency(ctx context.Context, report model.SpamReport, i
 			err := repCol.FindOne(ctx, bson.M{
 				"reporter_user_id": report.ReporterUserID,
 				"idempotency_key":  idempotencyKey,
-			}).Decode(&existingRep)
+			}, withoutImage).Decode(&existingRep)
 			if err == nil {
 				if existingRep.PhoneE164 != report.PhoneE164 {
 					return nil, model.PhoneTag{}, false, ErrIdempotencyMismatch
@@ -698,23 +806,27 @@ func CreateReportWithIdempotency(ctx context.Context, report model.SpamReport, i
 			}
 		}
 
-		// 2. Cek deduplikasi 30 hari per (phone_e164, reporter_user_id)
+		// 2. Cek deduplikasi 30 hari per (phone_e164, reporter/subject)
 		var dupRep model.SpamReport
-		err := repCol.FindOne(ctx, bson.M{
-			"phone_e164":       report.PhoneE164,
-			"reporter_user_id": report.ReporterUserID,
-			"created_at":       bson.M{"$gte": cutoff30d},
-		}).Decode(&dupRep)
+		dedupFilter := bson.M{
+			"phone_e164": report.PhoneE164,
+			"created_at": bson.M{"$gte": cutoff30d},
+		}
+		for k, v := range reporterIdentityMatch {
+			dedupFilter[k] = v
+		}
+		err := repCol.FindOne(ctx, dedupFilter, withoutImage).Decode(&dupRep)
 		if err == nil {
 			tag, err := getCurrentPhoneTagMongo(ctx, repCol, ptCol, dupRep.PhoneE164)
 			return &dupRep, tag, false, err
 		}
 
-		// 3. Terapkan batas kuota pelapor per akun JWT (maks 3/5 menit dan 10/24 jam)
-		count5m, err := repCol.CountDocuments(ctx, bson.M{
-			"reporter_user_id": report.ReporterUserID,
-			"created_at":       bson.M{"$gte": cutoff5m},
-		})
+		// 3. Terapkan batas kuota pelapor per akun/subjek (maks 3/5 menit dan 10/24 jam)
+		q5m := bson.M{"created_at": bson.M{"$gte": cutoff5m}}
+		for k, v := range reporterIdentityMatch {
+			q5m[k] = v
+		}
+		count5m, err := repCol.CountDocuments(ctx, q5m)
 		if err != nil {
 			return nil, model.PhoneTag{}, false, err
 		}
@@ -722,10 +834,11 @@ func CreateReportWithIdempotency(ctx context.Context, report model.SpamReport, i
 			return nil, model.PhoneTag{}, false, ErrQuotaExceeded
 		}
 
-		count24h, err := repCol.CountDocuments(ctx, bson.M{
-			"reporter_user_id": report.ReporterUserID,
-			"created_at":       bson.M{"$gte": cutoff24h},
-		})
+		q24h := bson.M{"created_at": bson.M{"$gte": cutoff24h}}
+		for k, v := range reporterIdentityMatch {
+			q24h[k] = v
+		}
+		count24h, err := repCol.CountDocuments(ctx, q24h)
 		if err != nil {
 			return nil, model.PhoneTag{}, false, err
 		}
@@ -734,14 +847,17 @@ func CreateReportWithIdempotency(ctx context.Context, report model.SpamReport, i
 		}
 
 		// 4. Simpan dokumen baru (tangani race duplicate key secara idempoten)
-		if _, err := repCol.InsertOne(ctx, report); err != nil {
+		if _, err := repCol.InsertOne(ctx, reportDocument{SpamReport: report, EvidenceJPEG: evidenceJPEG}); err != nil {
 			if mongo.IsDuplicateKeyError(err) {
 				var raced model.SpamReport
 				if idempotencyKey != "" {
 					if findErr := repCol.FindOne(ctx, bson.M{
 						"reporter_user_id": report.ReporterUserID,
 						"idempotency_key":  idempotencyKey,
-					}).Decode(&raced); findErr == nil {
+					}, withoutImage).Decode(&raced); findErr == nil {
+						if raced.PhoneE164 != report.PhoneE164 {
+							return nil, model.PhoneTag{}, false, ErrIdempotencyMismatch
+						}
 						tag, tagErr := getCurrentPhoneTagMongo(ctx, repCol, ptCol, raced.PhoneE164)
 						return &raced, tag, false, tagErr
 					}
@@ -750,7 +866,7 @@ func CreateReportWithIdempotency(ctx context.Context, report model.SpamReport, i
 					"phone_e164":       report.PhoneE164,
 					"reporter_user_id": report.ReporterUserID,
 					"window_key":       windowKey,
-				}).Decode(&raced); findErr == nil {
+				}, withoutImage).Decode(&raced); findErr == nil {
 					tag, tagErr := getCurrentPhoneTagMongo(ctx, repCol, ptCol, raced.PhoneE164)
 					return &raced, tag, false, tagErr
 				}
@@ -758,6 +874,20 @@ func CreateReportWithIdempotency(ctx context.Context, report model.SpamReport, i
 			return nil, model.PhoneTag{}, false, err
 		}
 
+		// An authenticated upload can finish inserting while its owner deletes the account.
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		deletionStarted, err := reportOwnerDeletionStartedMongo(cleanupCtx, report.ReporterUserID)
+		if err == nil && deletionStarted {
+			_, err = repCol.UpdateOne(cleanupCtx, bson.M{"_id": report.ID}, anonymizeReportUpdate(report.ReporterUserID))
+		}
+		cancel()
+		if err != nil {
+			return nil, model.PhoneTag{}, false, err
+		}
+
+		if err := ensureReportReviewCaseMongo(ctx, report); err != nil {
+			return nil, model.PhoneTag{}, false, err
+		}
 		aggregated, err := recomputePhoneTagMongo(ctx, repCol, ptCol, report.PhoneE164)
 		if err != nil {
 			return nil, model.PhoneTag{}, false, err
@@ -767,6 +897,18 @@ func CreateReportWithIdempotency(ctx context.Context, report model.SpamReport, i
 
 	memMu.Lock()
 	defer memMu.Unlock()
+	if _, deleted := memUsers["deleted:"+report.ReporterUserID]; deleted {
+		return nil, model.PhoneTag{}, false, ErrUserInactive
+	}
+	if report.DedupSubjectHash == "" {
+		report.DedupSubjectHash = resolveReporterDedupSubjectHashMemLocked(report.ReporterUserID)
+	}
+	sameSubject := func(r model.SpamReport) bool {
+		if r.ReporterUserID == report.ReporterUserID {
+			return true
+		}
+		return report.DedupSubjectHash != "" && r.DedupSubjectHash == report.DedupSubjectHash
+	}
 
 	// 1. Cek idempotency_key di memori
 	if idempotencyKey != "" {
@@ -786,7 +928,7 @@ func CreateReportWithIdempotency(ctx context.Context, report model.SpamReport, i
 
 	// 2. Cek deduplikasi 30 hari di memori
 	for _, r := range memSpamReports[report.PhoneE164] {
-		if r.ReporterUserID == report.ReporterUserID && !r.CreatedAt.Before(cutoff30d) {
+		if sameSubject(r) && !r.CreatedAt.Before(cutoff30d) {
 			existingCopy := r
 			tag := memPhoneTags[report.PhoneE164]
 			return &existingCopy, tag, false, nil
@@ -797,7 +939,7 @@ func CreateReportWithIdempotency(ctx context.Context, report model.SpamReport, i
 	var count5m, count24h int
 	for _, list := range memSpamReports {
 		for _, r := range list {
-			if r.ReporterUserID != report.ReporterUserID {
+			if !sameSubject(r) {
 				continue
 			}
 			if !r.CreatedAt.Before(cutoff5m) {
@@ -818,9 +960,30 @@ func CreateReportWithIdempotency(ctx context.Context, report model.SpamReport, i
 	if hasExisting {
 		existingPtr = &existing
 	}
+	verifiedActive := false
+	if v, ok := memVerifiedNumbers[report.PhoneE164]; ok && isVerifiedActive(v, now) {
+		verifiedActive = true
+	}
+	if verifiedActive {
+		if existingPtr == nil {
+			existing = model.PhoneTag{PhoneE164: report.PhoneE164, IsWhitelistedVerified: true}
+			existingPtr = &existing
+		} else {
+			existingPtr.IsWhitelistedVerified = true
+		}
+	} else if existingPtr != nil {
+		existingPtr.IsWhitelistedVerified = false
+	}
 
 	allReports := append(memSpamReports[report.PhoneE164], report)
 	memSpamReports[report.PhoneE164] = allReports
+	if len(evidenceJPEG) != 0 {
+		memReportEvidence[report.ID] = bytes.Clone(evidenceJPEG)
+		if report.EvidenceExpiresAt != nil {
+			memReportEvidenceExpires[report.ID] = *report.EvidenceExpiresAt
+		}
+	}
+	ensureReportReviewCaseMemLocked(report)
 
 	memSyncCounter++
 	aggregated := helper.AggregatePhoneTag(existingPtr, allReports, memSyncCounter)
@@ -843,7 +1006,11 @@ func CreateDisputeCase(ctx context.Context, req model.DisputeRequest, submitterI
 
 	objID := primitive.NewObjectID()
 	disputeID := "DSP_" + objID.Hex()
-	trackingToken := helper.HashValue(disputeID + ":" + submitterID + ":" + now.Format(time.RFC3339Nano))[:32]
+	rawTok := make([]byte, 16)
+	if _, err := rand.Read(rawTok); err != nil {
+		return nil, "", err
+	}
+	trackingToken := hex.EncodeToString(rawTok)
 	trackingTokenHash := helper.HashValue("tracking:" + trackingToken)
 
 	doc := model.ModerationCase{
@@ -923,7 +1090,7 @@ func GetDisputeCaseByID(ctx context.Context, disputeID string) (*model.Moderatio
 
 	if MongoConnected && MongoDB != nil {
 		var doc model.ModerationCase
-		err := MongoDB.Collection(ColModerationCases).FindOne(ctx, bson.M{"dispute_id": disputeID}).Decode(&doc)
+		err := MongoDB.Collection(ColModerationCases).FindOne(ctx, bson.M{"dispute_id": disputeID, "type": "DISPUTE"}).Decode(&doc)
 		if err != nil {
 			if err == mongo.ErrNoDocuments {
 				return nil, ErrNotFound
@@ -937,7 +1104,7 @@ func GetDisputeCaseByID(ctx context.Context, disputeID string) (*model.Moderatio
 	defer memMu.RUnlock()
 
 	doc, ok := memModerationCases[disputeID]
-	if !ok {
+	if !ok || doc.Type != "DISPUTE" {
 		return nil, ErrNotFound
 	}
 	return &doc, nil
@@ -1114,45 +1281,88 @@ func ComputePublicStats(ctx context.Context) model.PublicStatsResponse {
 		string(model.CategoryTelemarketing): 0,
 	}
 
-	var allTags []model.PhoneTag
+	var totalTracked, dangerCount, spamCount, suspiciousCount int
+	var emergencyCount, channelsCount int
 	if MongoConnected && MongoDB != nil {
-		if cur, err := MongoDB.Collection(ColPhoneTags).Find(ctx, bson.M{}); err == nil {
-			_ = cur.All(ctx, &allTags)
-			_ = cur.Close(ctx)
+		pipeline := mongo.Pipeline{
+			{{Key: "$group", Value: bson.D{
+				{Key: "_id", Value: nil},
+				{Key: "total", Value: bson.D{{Key: "$sum", Value: 1}}},
+				{Key: "danger", Value: bson.D{{Key: "$sum", Value: bson.D{{Key: "$cond", Value: bson.A{bson.D{{Key: "$eq", Value: bson.A{"$reputation_level", string(model.ReputationDangerScam)}}}, 1, 0}}}}}},
+				{Key: "spam", Value: bson.D{{Key: "$sum", Value: bson.D{{Key: "$cond", Value: bson.A{bson.D{{Key: "$eq", Value: bson.A{"$reputation_level", string(model.ReputationSpam)}}}, 1, 0}}}}}},
+				{Key: "suspicious", Value: bson.D{{Key: "$sum", Value: bson.D{{Key: "$cond", Value: bson.A{bson.D{{Key: "$eq", Value: bson.A{"$reputation_level", string(model.ReputationSuspicious)}}}, 1, 0}}}}}},
+				{Key: "pinjol", Value: bson.D{{Key: "$sum", Value: bson.D{{Key: "$ifNull", Value: bson.A{"$category_breakdown.PINJOL_DC", 0}}}}}},
+				{Key: "apk", Value: bson.D{{Key: "$sum", Value: bson.D{{Key: "$ifNull", Value: bson.A{"$category_breakdown.APK_SNIFFING", 0}}}}}},
+				{Key: "impersonation", Value: bson.D{{Key: "$sum", Value: bson.D{{Key: "$ifNull", Value: bson.A{"$category_breakdown.IMPERSONATION", 0}}}}}},
+				{Key: "judol", Value: bson.D{{Key: "$sum", Value: bson.D{{Key: "$ifNull", Value: bson.A{"$category_breakdown.JUDOL", 0}}}}}},
+				{Key: "social_eng", Value: bson.D{{Key: "$sum", Value: bson.D{{Key: "$ifNull", Value: bson.A{"$category_breakdown.SOCIAL_ENG", 0}}}}}},
+				{Key: "telemarketing", Value: bson.D{{Key: "$sum", Value: bson.D{{Key: "$ifNull", Value: bson.A{"$category_breakdown.TELEMARKETING", 0}}}}}},
+			}}},
+		}
+		if cur, err := MongoDB.Collection(ColPhoneTags).Aggregate(ctx, pipeline); err == nil {
+			defer cur.Close(ctx)
+			var rows []struct {
+				Total         int `bson:"total"`
+				Danger        int `bson:"danger"`
+				Spam          int `bson:"spam"`
+				Suspicious    int `bson:"suspicious"`
+				Pinjol        int `bson:"pinjol"`
+				APK           int `bson:"apk"`
+				Impersonation int `bson:"impersonation"`
+				Judol         int `bson:"judol"`
+				SocialEng     int `bson:"social_eng"`
+				Telemarketing int `bson:"telemarketing"`
+			}
+			if err := cur.All(ctx, &rows); err == nil && len(rows) > 0 {
+				r := rows[0]
+				totalTracked = r.Total
+				dangerCount = r.Danger
+				spamCount = r.Spam
+				suspiciousCount = r.Suspicious
+				catTotals[string(model.CategoryPinjolDC)] = r.Pinjol
+				catTotals[string(model.CategoryAPKSniffing)] = r.APK
+				catTotals[string(model.CategoryImpersonation)] = r.Impersonation
+				catTotals[string(model.CategoryJudol)] = r.Judol
+				catTotals[string(model.CategorySocialEng)] = r.SocialEng
+				catTotals[string(model.CategoryTelemarketing)] = r.Telemarketing
+			}
+		}
+		if emN, err := MongoDB.Collection(ColEmergencyDirectory).CountDocuments(ctx, bson.M{}); err == nil {
+			emergencyCount = int(emN)
+		}
+		if chN, err := MongoDB.Collection(ColOfficialChannels).CountDocuments(ctx, bson.M{"is_active": true}); err == nil {
+			channelsCount = int(chN)
 		}
 	} else {
 		memMu.RLock()
+		totalTracked = len(memPhoneTags)
 		for _, pt := range memPhoneTags {
-			allTags = append(allTags, pt)
+			switch pt.ReputationLevel {
+			case model.ReputationDangerScam:
+				dangerCount++
+			case model.ReputationSpam:
+				spamCount++
+			case model.ReputationSuspicious:
+				suspiciousCount++
+			}
+			for k, v := range pt.CategoryBreakdown {
+				catTotals[k] += v
+			}
 		}
 		memMu.RUnlock()
+		nat, loc, _ := QueryEmergency(ctx, "", "", "")
+		ch, _ := GetOfficialChannelsByCategory(ctx, "")
+		emergencyCount = len(nat) + len(loc)
+		channelsCount = len(ch)
 	}
-
-	var dangerCount, spamCount, suspiciousCount int
-	for _, pt := range allTags {
-		switch pt.ReputationLevel {
-		case model.ReputationDangerScam:
-			dangerCount++
-		case model.ReputationSpam:
-			spamCount++
-		case model.ReputationSuspicious:
-			suspiciousCount++
-		}
-		for k, v := range pt.CategoryBreakdown {
-			catTotals[k] += v
-		}
-	}
-
-	nat, loc, _ := QueryEmergency(ctx, "", "", "")
-	ch, _ := GetOfficialChannelsByCategory(ctx, "")
 
 	return model.PublicStatsResponse{
-		TotalTrackedNumbers:   len(allTags),
+		TotalTrackedNumbers:   totalTracked,
 		DangerScamCount:       dangerCount,
 		SpamCount:             spamCount,
 		SuspiciousCount:       suspiciousCount,
-		EmergencyAgencies:     len(nat) + len(loc),
-		OfficialChannelsCount: len(ch),
+		EmergencyAgencies:     emergencyCount,
+		OfficialChannelsCount: channelsCount,
 		CategoryTotals:        catTotals,
 		UpdatedAt:             time.Now().UTC(),
 	}
@@ -1163,19 +1373,25 @@ func buildPhoneTagSyncPayload(pt model.PhoneTag) map[string]interface{} {
 	if score == 0 {
 		score = pt.SpamScore
 	}
-	return map[string]interface{}{
-		"phone_e164":             pt.PhoneE164,
-		"reputation_level":       string(pt.ReputationLevel),
-		"risk_score":             score,
-		"is_danger":              pt.IsDanger,
-		"pending_danger_review":  pt.PendingDangerReview,
-		"primary_category":       string(pt.PrimaryCategory),
-		"primary_category_label": pt.PrimaryCategoryLabel,
-		"top_community_label":    pt.TopCommunityLabel,
-		"unique_reporters":       pt.UniqueReporters,
-		"total_reports":          pt.TotalReports,
-		"sync_version":           pt.SyncVersion,
+	confirmed := pt.ModeratorConfirmedDanger && !pt.IsWhitelistedVerified && pt.ReputationLevel == model.ReputationDangerScam
+	payload := map[string]interface{}{
+		"phone_e164":                 pt.PhoneE164,
+		"reputation_level":           string(pt.ReputationLevel),
+		"risk_score":                 score,
+		"is_danger":                  pt.IsDanger,
+		"pending_danger_review":      pt.PendingDangerReview && !pt.IsWhitelistedVerified && pt.ReputationLevel == model.ReputationSpam,
+		"moderator_confirmed_danger": confirmed,
+		"primary_category":           string(pt.PrimaryCategory),
+		"primary_category_label":     pt.PrimaryCategoryLabel,
+		"top_community_label":        pt.TopCommunityLabel,
+		"unique_reporters":           pt.UniqueReporters,
+		"total_reports":              pt.TotalReports,
+		"sync_version":               pt.SyncVersion,
 	}
+	if confirmed && pt.ModeratorConfirmedAt != nil {
+		payload["moderator_confirmed_at"] = pt.ModeratorConfirmedAt.UTC().Format(time.RFC3339Nano)
+	}
+	return payload
 }
 
 func appendSyncChangeMemoryLocked(op, kind, key string, payload map[string]interface{}) model.SyncChange {
@@ -1259,7 +1475,7 @@ func appendSyncChangeMongo(ctx context.Context, op, kind, key string, payload ma
 
 func ensurePendingDangerReviewCaseMemLocked(phoneE164 string, now time.Time) {
 	for _, c := range memModerationCases {
-		if c.Type == "REPORT_REVIEW" && c.PhoneE164 == phoneE164 && (c.Status == "OPEN" || c.Status == "UNDER_REVIEW" || c.Status == "PROCESSING" || c.Status == "NEEDS_INFO") {
+		if c.Type == "REPORT_REVIEW" && c.SubmitterID == "system:scoring_gate" && c.PhoneE164 == phoneE164 && (c.Status == "OPEN" || c.Status == "UNDER_REVIEW" || c.Status == "PROCESSING" || c.Status == "NEEDS_INFO") {
 			return
 		}
 	}
@@ -1283,9 +1499,10 @@ func ensurePendingDangerReviewCaseMemLocked(phoneE164 string, now time.Time) {
 func ensurePendingDangerReviewCaseMongo(ctx context.Context, phoneE164 string, now time.Time) {
 	col := MongoDB.Collection(ColModerationCases)
 	cnt, err := col.CountDocuments(ctx, bson.M{
-		"type":       "REPORT_REVIEW",
-		"phone_e164": phoneE164,
-		"status":     bson.M{"$in": []string{"OPEN", "UNDER_REVIEW", "PROCESSING", "NEEDS_INFO"}},
+		"type":         "REPORT_REVIEW",
+		"submitter_id": "system:scoring_gate",
+		"phone_e164":   phoneE164,
+		"status":       bson.M{"$in": []string{"OPEN", "UNDER_REVIEW", "PROCESSING", "NEEDS_INFO"}},
 	})
 	if err != nil || cnt > 0 {
 		return
@@ -1714,9 +1931,8 @@ func GetUserQuotaRemaining(ctx context.Context, userID string) (model.QuotaRemai
 }
 
 // RequestAccountDeletion menandai akun terhapus (UU PDP), mencabut sesi, dan menganonimkan laporan tanpa menghapus agregat (K-12, T-204).
-func RequestAccountDeletion(ctx context.Context, userID string) error {
+func RequestAccountDeletion(ctx context.Context, userID string, tokenVersion int) error {
 	now := time.Now().UTC()
-	anonID := "anon_" + helper.HashValue("anon:" + userID)[:16]
 
 	if MongoConnected && MongoDB != nil {
 		objID, err := primitive.ObjectIDFromHex(userID)
@@ -1724,46 +1940,79 @@ func RequestAccountDeletion(ctx context.Context, userID string) error {
 			return ErrNotFound
 		}
 		uCol := MongoDB.Collection(ColUsers)
-		var u model.User
+		var u struct {
+			model.User           `bson:",inline"`
+			DeletionTokenVersion *int `bson:"deletion_token_version"`
+		}
 		if err := uCol.FindOne(ctx, bson.M{"_id": objID}).Decode(&u); err != nil {
 			if err == mongo.ErrNoDocuments {
 				return ErrNotFound
 			}
 			return err
 		}
-		if strings.EqualFold(u.Status, "DELETION_REQUESTED") || strings.EqualFold(u.Status, "DELETED") {
+		switch strings.ToUpper(u.Status) {
+		case "DELETION_REQUESTED":
+			// The initiating token can finish interrupted cleanup through DELETE only.
+			if u.DeletionTokenVersion == nil || *u.DeletionTokenVersion != tokenVersion {
+				return ErrUserInactive
+			}
+		case "DELETED", "BANNED":
 			return ErrUserInactive
+		default:
+			if tokenVersion > 0 && u.TokenVersion > tokenVersion {
+				return ErrUserInactive
+			}
+			filter := bson.M{"_id": objID, "status": bson.M{"$nin": bson.A{"DELETION_REQUESTED", "DELETED", "BANNED"}}}
+			result, err := uCol.UpdateOne(ctx, filter, bson.M{
+				"$set": bson.M{
+					"status":                 "DELETION_REQUESTED",
+					"display_name":           "Akun Dihapus",
+					"phone_mask":             "",
+					"updated_at":             now,
+					"deletion_token_version": tokenVersion,
+				},
+				"$unset": bson.M{
+					"phone_hash":     "",
+					"device_id_hash": "",
+					"google_sub":     "",
+					"email":          "",
+				},
+				"$inc": bson.M{"token_version": 1},
+			})
+			if err != nil {
+				return err
+			}
+			if result.MatchedCount == 0 {
+				return ErrUserInactive
+			}
 		}
 
-		if _, err := uCol.UpdateOne(ctx, bson.M{"_id": objID}, bson.M{
-			"$set": bson.M{
-				"status":       "DELETION_REQUESTED",
-				"display_name": "Akun Dihapus",
-				"phone_mask":   "",
-				"updated_at":   now,
-			},
-			"$unset": bson.M{
-				"phone_hash":     "",
-				"device_id_hash": "",
-				"google_sub":     "",
-				"email":          "",
-			},
-			"$inc": bson.M{"token_version": 1},
-		}); err != nil {
-			return err
-		}
-
-		_, _ = MongoDB.Collection(ColRefreshTokens).UpdateMany(
+		if _, err := MongoDB.Collection(ColRefreshTokens).UpdateMany(
 			ctx,
 			bson.M{"user_id": userID, "revoked_at": nil},
 			bson.M{"$set": bson.M{"revoked_at": now}},
-		)
-		_, _ = MongoDB.Collection(ColSpamReports).UpdateMany(
+		); err != nil {
+			return err
+		}
+		if _, err := MongoDB.Collection(ColSpamReports).UpdateMany(
 			ctx,
 			bson.M{"reporter_user_id": userID},
-			bson.M{"$set": bson.M{"reporter_user_id": anonID, "idempotency_key": ""}},
-		)
-		return nil
+			anonymizeReportUpdate(userID),
+		); err != nil {
+			return err
+		}
+		if _, err := MongoDB.Collection(ColModerationCases).UpdateMany(
+			ctx,
+			bson.M{"submitter_id": "user:" + userID},
+			bson.M{
+				"$set":   bson.M{"submitter_id": anonymousReporterID(userID), "updated_at": now},
+				"$unset": bson.M{"contact_ref": ""},
+			},
+		); err != nil {
+			return err
+		}
+		_, err = uCol.UpdateOne(ctx, bson.M{"_id": objID}, bson.M{"$unset": bson.M{"deletion_token_version": ""}})
+		return err
 	}
 
 	memMu.Lock()
@@ -1781,7 +2030,7 @@ func RequestAccountDeletion(ctx context.Context, userID string) error {
 	if foundKey == "" {
 		return ErrNotFound
 	}
-	if strings.EqualFold(foundUser.Status, "DELETION_REQUESTED") || strings.EqualFold(foundUser.Status, "DELETED") {
+	if strings.EqualFold(foundUser.Status, "DELETION_REQUESTED") || strings.EqualFold(foundUser.Status, "DELETED") || strings.EqualFold(foundUser.Status, "BANNED") || (tokenVersion > 0 && foundUser.TokenVersion > tokenVersion) {
 		return ErrUserInactive
 	}
 
@@ -1803,12 +2052,18 @@ func RequestAccountDeletion(ctx context.Context, userID string) error {
 		}
 	}
 
+	anonID := anonymousReporterID(userID)
 	for phone, list := range memSpamReports {
 		changed := false
 		for i := range list {
 			if list[i].ReporterUserID == userID {
 				list[i].ReporterUserID = anonID
 				list[i].IdempotencyKey = ""
+				list[i].OccurredOn = ""
+				list[i].EvidenceHash = ""
+				list[i].EvidenceExpiresAt = nil
+				delete(memReportEvidence, list[i].ID)
+				delete(memReportEvidenceExpires, list[i].ID)
 				changed = true
 			}
 		}
@@ -1816,8 +2071,27 @@ func RequestAccountDeletion(ctx context.Context, userID string) error {
 			memSpamReports[phone] = list
 		}
 	}
+	for id, c := range memModerationCases {
+		if c.SubmitterID == "user:"+userID {
+			c.SubmitterID = anonID
+			c.ContactRef = ""
+			c.UpdatedAt = now
+			memModerationCases[id] = c
+		}
+	}
 
 	return nil
+}
+
+func anonymousReporterID(userID string) string {
+	return "anon_" + helper.HashValue("anon:" + userID)[:16]
+}
+
+func anonymizeReportUpdate(userID string) bson.M {
+	return bson.M{
+		"$set":   bson.M{"reporter_user_id": anonymousReporterID(userID), "idempotency_key": ""},
+		"$unset": bson.M{"occurred_on": "", "evidence_hash": "", "evidence_jpeg": "", "evidence_expires_at": ""},
+	}
 }
 
 func phoneTagNeedsReconcile(prev, next model.PhoneTag) bool {
@@ -1850,7 +2124,7 @@ func ReconcileAllPhoneTags(ctx context.Context, now time.Time) (int, error) {
 		_ = cur.Close(ctx)
 
 		for _, existing := range allTags {
-			rc, err := repCol.Find(ctx, bson.M{"phone_e164": existing.PhoneE164})
+			rc, err := repCol.Find(ctx, bson.M{"phone_e164": existing.PhoneE164}, options.Find().SetProjection(reportWithoutEvidenceJPEG))
 			if err != nil {
 				return updated, err
 			}

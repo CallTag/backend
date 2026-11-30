@@ -258,7 +258,8 @@ func parseEmergencyBatch(reader io.Reader, ext, source, actor string) ([]model.E
 	return rows, nil
 }
 func AdminExport(w http.ResponseWriter, r *http.Request) {
-	if _, ok := RequireStaff(w, r, "ADMIN"); !ok {
+	principal, ok := RequireStaff(w, r, "ADMIN")
+	if !ok {
 		return
 	}
 	if r.Method != "GET" {
@@ -279,6 +280,7 @@ func AdminExport(w http.ResponseWriter, r *http.Request) {
 		adminCurationError(w, 400, err.Error())
 		return
 	}
+	_ = config.RecordAdminAudit(r.Context(), principal.ID, "DATASET_EXPORT", "export:"+dataset, "Admin exported "+dataset+" ("+format+")", nil, map[string]any{"dataset": dataset, "format": format, "rows": len(rows)})
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.%s"`, dataset, format))

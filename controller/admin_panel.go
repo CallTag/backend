@@ -52,7 +52,7 @@ func AdminRoute(out http.ResponseWriter, r *http.Request) {
 			helper.WriteError(w, 405, "Gunakan GET untuk halaman panel")
 			return
 		}
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 		name := "adminweb/index.html"
 		contentType := "text/html; charset=utf-8"
 		if strings.HasPrefix(path, "/admin/assets/") {
@@ -69,7 +69,7 @@ func AdminRoute(out http.ResponseWriter, r *http.Request) {
 			}
 		} else {
 			switch path {
-			case "/admin", "/admin/", "/admin/login", "/admin/reports", "/admin/disputes", "/admin/numbers", "/admin/verified", "/admin/emergency", "/admin/channels", "/admin/audit":
+			case "/admin", "/admin/", "/admin/login", "/admin/reports", "/admin/disputes", "/admin/numbers", "/admin/verified", "/admin/emergency", "/admin/channels", "/admin/audit", "/admin/staff":
 			default:
 				http.NotFound(w, r)
 				return
@@ -95,10 +95,18 @@ func AdminRoute(out http.ResponseWriter, r *http.Request) {
 		StaffLogout(w, r)
 	case path == "/api/v1/admin/auth/session":
 		StaffSession(w, r)
+	case path == "/api/v1/admin/auth/password":
+		StaffChangePassword(w, r)
+	case path == "/api/v1/admin/staff" || strings.HasPrefix(path, "/api/v1/admin/staff/"):
+		AdminStaff(w, r)
 	case path == "/api/v1/admin/cases" || strings.HasPrefix(path, "/api/v1/admin/cases/"):
 		AdminCases(w, r)
+	case strings.HasPrefix(path, adminReportPath) && strings.HasSuffix(path, "/evidence"):
+		adminReportEvidence(w, r)
 	case path == "/api/v1/admin/numbers":
 		AdminNumberDirectory(w, r)
+	case (strings.HasPrefix(path, "/api/v1/admin/numbers/") || strings.HasPrefix(path, "/api/v1/admin/phones/")) && strings.HasSuffix(path, "/override"):
+		AdminPhoneOverride(w, r)
 	case strings.HasPrefix(path, "/api/v1/admin/numbers/") || strings.HasPrefix(path, "/api/v1/admin/phones/"):
 		AdminPhoneProfile(w, r)
 	case path == "/api/v1/admin/import":
@@ -124,8 +132,9 @@ func adminAudit(w http.ResponseWriter, r *http.Request) {
 		helper.WriteError(w, 405, "Gunakan GET untuk audit")
 		return
 	}
+	params := r.URL.Query()
 	limit := 100
-	if raw := r.URL.Query().Get("limit"); raw != "" {
+	if raw := params.Get("limit"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 || n > 500 {
 			helper.WriteError(w, 400, "Limit harus 1–500")
@@ -133,14 +142,9 @@ func adminAudit(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
-	rows, err := config.ListAdminAudit(r.Context(), 500)
-	if err != nil {
-		helper.WriteError(w, 500, "Gagal memuat audit")
-		return
-	}
-	from, to := time.Time{}, time.Time{}
-	for key, dst := range map[string]*time.Time{"from": &from, "to": &to} {
-		if raw := r.URL.Query().Get(key); raw != "" {
+	filter := config.AdminAuditFilter{Actor: params.Get("actor"), Target: strings.TrimSpace(params.Get("target")), Cursor: params.Get("cursor")}
+	for key, dst := range map[string]*time.Time{"from": &filter.From, "to": &filter.To} {
+		if raw := params.Get(key); raw != "" {
 			parsed, err := time.Parse(time.RFC3339, raw)
 			if err != nil {
 				helper.WriteError(w, 400, "Tanggal audit harus RFC3339")
@@ -149,22 +153,21 @@ func adminAudit(w http.ResponseWriter, r *http.Request) {
 			*dst = parsed
 		}
 	}
-	actor := r.URL.Query().Get("actor")
-	filtered := rows[:0]
-	for _, row := range rows {
-		if actor != "" && row.Actor != actor {
-			continue
-		}
-		if !from.IsZero() && row.CreatedAt.Before(from) {
-			continue
-		}
-		if !to.IsZero() && row.CreatedAt.After(to) {
-			continue
-		}
-		filtered = append(filtered, row)
-		if len(filtered) >= limit {
-			break
-		}
+	if !filter.From.IsZero() && !filter.To.IsZero() && filter.From.After(filter.To) {
+		helper.WriteError(w, 400, "Tanggal awal audit harus sebelum atau sama dengan tanggal akhir")
+		return
 	}
-	helper.WriteSuccess(w, 200, "Audit perubahan staf", filtered)
+	rows, next, err := config.ListAdminAuditPage(r.Context(), filter, limit)
+	if err == config.ErrInvalidAuditCursor {
+		helper.WriteError(w, 400, "Penanda halaman audit tidak valid")
+		return
+	}
+	if err != nil {
+		helper.WriteError(w, 500, "Gagal memuat audit")
+		return
+	}
+	if next != "" {
+		w.Header().Set("X-Next-Cursor", next)
+	}
+	helper.WriteSuccess(w, 200, "Audit perubahan staf", rows)
 }
