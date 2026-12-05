@@ -378,7 +378,7 @@ function decisionImpact(item, outcome) {
   if (outcome === 'CONFIRM_DANGER') return `Konfirmasi label bahaya penipuan untuk ${item.phone_e164}. Label ini digunakan oleh proteksi panggilan di aplikasi.`;
   if (outcome === 'NEEDS_INFO') return 'Kasus tetap terbuka untuk pemeriksaan lanjutan.';
   if (outcome === 'ACCEPT') return item.type === 'DISPUTE'
-    ? 'Laporan hingga waktu pengajuan sanggahan dikeluarkan dari perhitungan reputasi.'
+    ? 'Laporan hingga waktu pengajuan sanggahan dikeluarkan dari perhitungan reputasi, dan tag buku kontak komunitas pada nomor ini ikut disembunyikan serta dikunci.'
     : 'Laporan disetujui dan reputasi nomor dihitung ulang.';
   if (outcome === 'REJECT') return item.type === 'DISPUTE' ? 'Sanggahan ditolak.' :
     item.danger_review ? 'Usulan konfirmasi bahaya ditolak.' : 'Laporan ditolak dan dikeluarkan dari perhitungan reputasi.';
@@ -469,8 +469,17 @@ async function loadNumbers(offset = state.numberOffset, search = state.numberQue
     actions.append(button);
     const row = node('tr');
     const label = entry.top_community_label || entry.tags?.[0]?.tag || entry.primary_category_label;
-    row.append(node('td', maskedPhone(entry.phone_e164)), node('td', label || '—'),
-      node('td', reputationLabels[entry.reputation_level] || '—'), node('td', entry.total_reports ?? 0), actions);
+    const contactLabel = entry.contact_tags_suppressed
+      ? 'Dikunci'
+      : (entry.contact_tag_count > 0 ? `${entry.contact_tag_count} penyimpan` : '—');
+    row.append(
+      node('td', maskedPhone(entry.phone_e164)),
+      node('td', label || '—'),
+      node('td', reputationLabels[entry.reputation_level] || '—'),
+      node('td', entry.total_reports ?? 0),
+      node('td', contactLabel),
+      actions
+    );
     return row;
   }));
 }
@@ -514,11 +523,13 @@ async function openNumber(number) {
       ['CLEAR_BLACKLIST', 'Cabut Daftar Hitam Resmi'],
       ['REVOKE_DANGER', 'Cabut Konfirmasi Bahaya Moderator'],
       ['CLEAR_CONTACT_TAGS', 'Hapus & Kunci Tag Kontak Komunitas'],
+      ['UNSUPPRESS_CONTACT_TAGS', 'Buka Kunci Tag Kontak Komunitas'],
       ['RECOMPUTE', 'Hitung Ulang Reputasi & Sinkronkan']
     ]) {
       const opt = node('option', txt);
       opt.value = val;
       if (val === 'SET_BLACKLIST' && verified) opt.disabled = true;
+      if (val === 'UNSUPPRESS_CONTACT_TAGS' && !data.contact_tags_suppressed) opt.disabled = true;
       actSelect.append(opt);
     }
     actLabel.append(actSelect);
@@ -947,7 +958,25 @@ $('#delete-record').addEventListener('click', event => action(event.currentTarge
   status('Perubahan tersimpan.');
 }));
 $('#import-form').addEventListener('submit', event => { event.preventDefault(); const form = event.currentTarget; action(form.querySelector('button'), async () => { const data = new FormData(form); const dryRun = form.elements.dry_run.checked; const kind = data.get('kind'); data.delete('kind'); data.delete('dry_run'); const result = await api('/import?kind=' + encodeURIComponent(kind) + '&dry_run=' + dryRun, { method: 'POST', body: data }); $('#import-result').textContent = JSON.stringify(result, null, 2); status(dryRun ? 'Validasi selesai. Belum ada data disimpan.' : 'Impor selesai.'); }); });
-const caseAuditActions = { ACCEPT: 'Diterima', REJECT: 'Ditolak', NEEDS_INFO: 'Pemeriksaan lanjutan', CONFIRM_DANGER: 'Bahaya penipuan dikonfirmasi' };
+const caseAuditActions = {
+  ACCEPT: 'Diterima',
+  REJECT: 'Ditolak',
+  NEEDS_INFO: 'Pemeriksaan lanjutan',
+  CONFIRM_DANGER: 'Bahaya penipuan dikonfirmasi',
+  PHONE_OVERRIDE: 'Override reputasi nomor',
+  DATASET_EXPORT: 'Ekspor dataset',
+  DATASET_IMPORT: 'Impor dataset',
+  CURATION_POST: 'Tambah direktori publik',
+  CURATION_PUT: 'Ubah direktori publik',
+  CURATION_PATCH: 'Perbarui direktori publik',
+  CURATION_DELETE: 'Cabut / hapus direktori publik',
+  STAFF_CREATE: 'Tambah akun staf',
+  STAFF_UPDATE: 'Ubah akses staf',
+  STAFF_RESET_TOTP: 'Reset TOTP staf',
+  STAFF_PASSWORD_CHANGE: 'Ganti kata sandi staf',
+  STAFF_LOGIN: 'Masuk panel staf',
+  STAFF_LOGOUT: 'Keluar panel staf'
+};
 const verificationSources = { REPORT_EVIDENCE: 'Bukti dari laporan', INDEPENDENT_SOURCE: 'Sumber independen', STAFF_VERIFICATION: 'Pemeriksaan langsung oleh staf' };
 function appendVerificationDetails(target, entry) {
   if (entry.verification_source) target.append(node('small', `Sumber verifikasi · ${verificationSources[entry.verification_source] || entry.verification_source}`));
@@ -991,7 +1020,7 @@ async function loadAudit(page = audit.page, filters = audit.filters) {
   const rows = items(data).map(item => {
     const row = node('tr');
     const target = node('td');
-    target.append(node('div', item.action), node('small', item.target));
+    target.append(node('div', caseAuditActions[item.action] || item.action), node('small', item.target));
     const reason = node('td', item.reason);
     appendVerificationDetails(reason, item);
     row.append(node('td', date(item.created_at)), node('td', item.actor), target, reason);

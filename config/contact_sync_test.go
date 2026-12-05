@@ -111,6 +111,15 @@ func TestContactSyncDeduplicationPruningAndSuppressionMemory(t *testing.T) {
 		t.Fatalf("expected suppressed number to expose 0 tags, got sup=%v tags=%+v", supFlag, tagsAfterSup)
 	}
 
+	// 3b. UnsuppressPhoneContactTags membuka kunci dan memulihkan tag aktif (termasuk sinkronisasi terbaru)
+	if _, err := UnsuppressPhoneContactTags(ctx, "+6281234567890"); err != nil {
+		t.Fatalf("unsuppress failed: %v", err)
+	}
+	tagsAfterUnsup, contributorsUnsup, supFlagAfter, err := AggregateContactTags(ctx, "+6281234567890", 1)
+	if err != nil || supFlagAfter || contributorsUnsup == 0 || len(tagsAfterUnsup) == 0 {
+		t.Fatalf("expected unsuppressed number to expose tags again, got sup=%v contributors=%d tags=%+v err=%v", supFlagAfter, contributorsUnsup, tagsAfterUnsup, err)
+	}
+
 	// 4. DeleteUserContacts & RequestAccountDeletion menghapus kontribusi user
 	deleted, err := DeleteUserContacts(ctx, u2.Hex())
 	if err != nil || deleted != 1 {
@@ -124,3 +133,4 @@ func TestContactSyncDeduplicationPruningAndSuppressionMemory(t *testing.T) {
 		t.Fatalf("expected u1 contact sync cleared on account deletion, got %+v", status1)
 	}
 }
+

@@ -1,6 +1,7 @@
-phone_e164,kind,display_label,source_url,verified_at,expires_at
+sbphone_e164,kind,display_label,source_url,verified_at,expires_at
 +62222000101,CAMPUS,BAAK & Administrasi Akademik Kampus,https://akademik.kampus.ac.id/kontak,2026-12-01T00:00:00Z,2027-12-01T00:00:00Z
 +62222000102,CAMPUS,Sekretariat Program Studi Informatika,https://informatika.kampus.ac.id/kontak,2026-12-01T00:00:00Z,2027-12-01T00:00:00Z
 +62222000103,CAMPUS,Perpustakaan Pusat Kampus,https://lib.kampus.ac.id/layanan,2026-12-01T00:00:00Z,2027-12-01T00:00:00Z
 +62222000104,CAMPUS,Klinik Kesehatan & Konseling Mahasiswa,https://klinik.kampus.ac.id,2026-12-01T00:00:00Z,2027-12-01T00:00:00Z
 +62222000105,CAMPUS,Pos Keamanan Kampus (24 Jam),https://kampus.ac.id/keamanan,2026-12-01T00:00:00Z,2027-12-01T00:00:00Z
+

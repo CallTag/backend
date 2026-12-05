@@ -155,18 +155,23 @@ func TestContactSyncEndpointsAuthValidationAndLookupMerge(t *testing.T) {
 		t.Fatalf("expected seeded scammer to remain IsDanger=true, got %+v", scamLookup.Data)
 	}
 
-	// 8. Admin Number Directory bisa menemukan nomor yang hanya punya tag kontak (+6281288887777)
-	page, err := config.ListAdminNumbers(context.Background(), "081288887777", "", 0)
-	if err != nil || len(page.Items) == 0 || page.Items[0].Phone != "+6281288887777" {
-		t.Fatalf("expected admin numbers list to include contact-tag-only phone, got %+v err=%v", page, err)
+	// 8. Admin Number Directory bisa menemukan nomor yang hanya punya tag kontak (+6281288887777) & mendukung filter
+	page, err := config.ListAdminNumbersFiltered(context.Background(), "081288887777", "", "HAS_CONTACT_TAGS", 0)
+	if err != nil || len(page.Items) == 0 || page.Items[0].Phone != "+6281288887777" || page.Items[0].ContactTagCount != 2 {
+		t.Fatalf("expected admin numbers list HAS_CONTACT_TAGS to include contact-tag-only phone, got %+v err=%v", page, err)
 	}
 
-	// 9. Admin override CLEAR_CONTACT_TAGS menyembunyikan tag tanpa membuat dokumen phone_tags palsu
+	// 9. Admin override CLEAR_CONTACT_TAGS menyembunyikan tag tanpa membuat dokumen phone_tags palsu,
+	// dan muncul di filter SUPPRESSED lalu pulih kembali lewat UNSUPPRESS_CONTACT_TAGS.
 	if _, err := config.OverrideAdminPhone(context.Background(), "+6281288887777", "CLEAR_CONTACT_TAGS", "permintaan pemilik nomor", "admin:1"); err != nil {
 		t.Fatalf("CLEAR_CONTACT_TAGS override failed: %v", err)
 	}
 	if pt, _, _ := config.GetAdminPhone(context.Background(), "+6281288887777"); pt != nil {
 		t.Fatalf("expected no synthetic phone_tags document created for CLEAR_CONTACT_TAGS, got %+v", pt)
+	}
+	supPage, err := config.ListAdminNumbersFiltered(context.Background(), "", "", "SUPPRESSED", 0)
+	if err != nil || len(supPage.Items) != 1 || supPage.Items[0].Phone != "+6281288887777" || !supPage.Items[0].ContactTagsSuppressed {
+		t.Fatalf("expected suppressed number in SUPPRESSED filter, got %+v err=%v", supPage, err)
 	}
 	supLookupReq := httptest.NewRequest(http.MethodGet, "/api/v1/phones/+6281288887777", nil)
 	supLookupReq.Header.Set("Authorization", auth1)
@@ -178,6 +183,35 @@ func TestContactSyncEndpointsAuthValidationAndLookupMerge(t *testing.T) {
 	_ = json.Unmarshal(supLookupRec.Body.Bytes(), &supLookup)
 	if supLookup.Data.Found || len(supLookup.Data.Tags) != 0 {
 		t.Fatalf("expected suppressed number to hide contact tags, got %+v", supLookup.Data)
+	}
+	if _, err := config.OverrideAdminPhone(context.Background(), "+6281288887777", "UNSUPPRESS_CONTACT_TAGS", "salah kunci oleh staf", "admin:1"); err != nil {
+		t.Fatalf("UNSUPPRESS_CONTACT_TAGS override failed: %v", err)
+	}
+	unsupLookupReq := httptest.NewRequest(http.MethodGet, "/api/v1/phones/+6281288887777", nil)
+	unsupLookupReq.Header.Set("Authorization", auth1)
+	unsupLookupRec := httptest.NewRecorder()
+	LookupPhone(unsupLookupRec, unsupLookupReq)
+	var unsupLookup struct {
+		Data model.LookupResponse `json:"data"`
+	}
+	_ = json.Unmarshal(unsupLookupRec.Body.Bytes(), &unsupLookup)
+	if !unsupLookup.Data.Found || unsupLookup.Data.ContactTagCount != 2 {
+		t.Fatalf("expected UNSUPPRESS_CONTACT_TAGS to restore contact tags, got %+v", unsupLookup.Data)
+	}
+
+	// Endpoint HTTP /api/v1/admin/numbers?contact_filter=... memvalidasi nilai filter
+	adminSecret := "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+	if err := config.CreateStaff(context.Background(), "diradmin", "AdminPassword123!", "ADMIN", adminSecret); err != nil {
+		t.Fatalf("CreateStaff failed: %v", err)
+	}
+	adminCookie, _ := loginSeededStaff(t, "diradmin", "AdminPassword123!", adminSecret)
+	validDirRec := staffReq(http.MethodGet, "/api/v1/admin/numbers?contact_filter=HAS_CONTACT_TAGS", nil, adminCookie, "")
+	if validDirRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on HAS_CONTACT_TAGS filter, got %d %s", validDirRec.Code, validDirRec.Body.String())
+	}
+	badDirRec := staffReq(http.MethodGet, "/api/v1/admin/numbers?contact_filter=BOGUS", nil, adminCookie, "")
+	if badDirRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on invalid contact_filter, got %d %s", badDirRec.Code, badDirRec.Body.String())
 	}
 
 	// 10. Status & DELETE /api/v1/contacts/sync + verify user sync reset

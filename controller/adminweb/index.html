@@ -57,10 +57,11 @@
 <form id="number-form" class="filters">
 <label>Cari nomor atau tag<input name="q" type="search" maxlength="120" placeholder="Contoh: 0812, kurir, atau pinjol"></label>
 <label>Reputasi<select name="reputation"><option value="">Semua reputasi</option><option value="CLEAN">Bersih</option><option value="SUSPICIOUS">Mencurigakan</option><option value="SPAM">Spam</option><option value="DANGER_SCAM">Bahaya penipuan</option></select></label>
+<label>Tag kontak<select name="contact_filter"><option value="">Semua nomor</option><option value="HAS_CONTACT_TAGS">Ada tag kontak</option><option value="SUPPRESSED">Tag kontak dikunci</option></select></label>
 <button type="submit">Cari</button>
 </form>
 <p id="number-count" class="muted" aria-live="polite"></p>
-<div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Tag / kategori</th><th>Reputasi</th><th>Laporan</th><th>Detail</th></tr></thead><tbody id="number-rows"></tbody></table></div>
+<div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Tag / kategori</th><th>Reputasi</th><th>Laporan</th><th>Tag kontak</th><th>Detail</th></tr></thead><tbody id="number-rows"></tbody></table></div>
 <div class="actions" id="number-pagination" hidden><button type="button" id="number-prev" class="quiet">Sebelumnya</button><button type="button" id="number-next" class="quiet">Berikutnya</button></div>
 <div id="number-result" class="number-detail" hidden></div>
 </section>

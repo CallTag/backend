@@ -53,3 +53,4 @@ func GetVerifiedNumbers(w http.ResponseWriter, r *http.Request) {
 		"total": len(items),
 	})
 }
+

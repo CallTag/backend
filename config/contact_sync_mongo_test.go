@@ -103,6 +103,22 @@ func TestContactSyncMongoLifecycleAndUniqueIndex(t *testing.T) {
 		t.Fatalf("unexpected aggregate result: tags=%+v contributors=%d sup=%v err=%v", tags, contributors, suppressed, err)
 	}
 
+	// Suppress lalu Unsuppress di MongoDB harus konsisten + muncul di ListAdminNumbersFiltered
+	if _, err := SuppressPhoneContactTags(ctx, "+6281200001122", "admin:test", "uji kunci"); err != nil {
+		t.Fatalf("SuppressPhoneContactTags mongo failed: %v", err)
+	}
+	supPage, err := ListAdminNumbersFiltered(ctx, "", "", "SUPPRESSED", 0)
+	if err != nil || len(supPage.Items) != 1 || supPage.Items[0].Phone != "+6281200001122" || !supPage.Items[0].ContactTagsSuppressed {
+		t.Fatalf("expected suppressed number in ListAdminNumbersFiltered, got %+v err=%v", supPage, err)
+	}
+	if _, err := UnsuppressPhoneContactTags(ctx, "+6281200001122"); err != nil {
+		t.Fatalf("UnsuppressPhoneContactTags mongo failed: %v", err)
+	}
+	hasPage, err := ListAdminNumbersFiltered(ctx, "", "", "HAS_CONTACT_TAGS", 0)
+	if err != nil || len(hasPage.Items) != 1 || hasPage.Items[0].ContactTagCount != 2 {
+		t.Fatalf("expected unsuppressed number with count 2 in HAS_CONTACT_TAGS filter, got %+v err=%v", hasPage, err)
+	}
+
 	// Hapus akun u1 via UU PDP -> dokumen contact_tags milik u1 langsung terhapus
 	if err := RequestAccountDeletion(ctx, u1.Hex(), 0); err != nil {
 		t.Fatalf("RequestAccountDeletion failed: %v", err)
@@ -112,3 +128,4 @@ func TestContactSyncMongoLifecycleAndUniqueIndex(t *testing.T) {
 		t.Fatalf("expected u1 contact_tags removed on RequestAccountDeletion, got %d err=%v", cntU1, err)
 	}
 }
+

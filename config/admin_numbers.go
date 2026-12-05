@@ -44,9 +44,14 @@ func normalizeAdminPhoneSearch(query string) string {
 }
 
 func ListAdminNumbers(ctx context.Context, query, reputation string, offset int) (AdminNumberPage, error) {
+	return ListAdminNumbersFiltered(ctx, query, reputation, "", offset)
+}
+
+func ListAdminNumbersFiltered(ctx context.Context, query, reputation, contactFilter string, offset int) (AdminNumberPage, error) {
 	const pageSize = 50
 	result := AdminNumberPage{Items: []AdminNumberRow{}}
 	query = strings.TrimSpace(query)
+	contactFilter = strings.ToUpper(strings.TrimSpace(contactFilter))
 	normalized := normalizeAdminPhoneSearch(query)
 	if MongoConnected && MongoDB != nil {
 		filter := bson.M{}
@@ -62,7 +67,13 @@ func ListAdminNumbers(ctx context.Context, query, reputation string, offset int)
 			}
 			filter["$or"] = alternatives
 		}
-		opts := options.Find().SetSort(bson.D{{Key: "phone_e164", Value: 1}}).SetSkip(int64(offset)).SetLimit(pageSize + 1).
+		mongoSkip := int64(offset)
+		mongoLimit := int64(pageSize + 1)
+		if contactFilter != "" {
+			mongoSkip = 0
+			mongoLimit = 1000
+		}
+		opts := options.Find().SetSort(bson.D{{Key: "phone_e164", Value: 1}}).SetSkip(mongoSkip).SetLimit(mongoLimit).
 			SetProjection(bson.M{"_id": 0, "phone_e164": 1, "reputation_level": 1, "primary_category_label": 1,
 				"top_community_label": 1, "tags": 1, "total_reports": 1})
 		cursor, err := MongoDB.Collection(ColPhoneTags).Find(ctx, filter, opts)
@@ -74,7 +85,6 @@ func ListAdminNumbers(ctx context.Context, query, reputation string, offset int)
 		}
 	} else {
 		memMu.RLock()
-		defer memMu.RUnlock()
 		term := strings.ToLower(query)
 		for _, item := range memPhoneTags {
 			if reputation != "" && string(item.ReputationLevel) != reputation {
@@ -99,20 +109,22 @@ func ListAdminNumbers(ctx context.Context, query, reputation string, offset int)
 				})
 			}
 		}
+		memMu.RUnlock()
 		sort.Slice(result.Items, func(i, j int) bool { return result.Items[i].Phone < result.Items[j].Phone })
+	}
+
+	seen := make(map[string]bool, len(result.Items))
+	for i := range result.Items {
+		seen[result.Items[i].Phone] = true
+		if _, cnt, sup, err := AggregateContactTags(ctx, result.Items[i].Phone, 1); err == nil {
+			result.Items[i].ContactTagCount = cnt
+			result.Items[i].ContactTagsSuppressed = sup
+		}
 	}
 
 	// Sertakan nomor yang hanya memiliki tag kontak komunitas saat filter reputasi kosong atau CLEAN.
 	if reputation == "" || reputation == string(model.ReputationClean) {
-		seen := make(map[string]bool, len(result.Items))
-		for i := range result.Items {
-			seen[result.Items[i].Phone] = true
-			if _, cnt, sup, err := AggregateContactTags(ctx, result.Items[i].Phone, 1); err == nil {
-				result.Items[i].ContactTagCount = cnt
-				result.Items[i].ContactTagsSuppressed = sup
-			}
-		}
-		if offset == 0 || len(result.Items) <= pageSize {
+		if contactFilter != "" || offset == 0 || len(result.Items) <= pageSize {
 			if extra, err := ListAdminContactOnlyNumbers(ctx, query, normalized, seen); err == nil && len(extra) > 0 {
 				result.Items = append(result.Items, extra...)
 				sort.Slice(result.Items, func(i, j int) bool { return result.Items[i].Phone < result.Items[j].Phone })
@@ -120,7 +132,24 @@ func ListAdminNumbers(ctx context.Context, query, reputation string, offset int)
 		}
 	}
 
-	if !MongoConnected || MongoDB == nil {
+	if contactFilter != "" {
+		filtered := result.Items[:0]
+		for _, item := range result.Items {
+			switch contactFilter {
+			case "HAS_CONTACT_TAGS":
+				if item.ContactTagCount > 0 && !item.ContactTagsSuppressed {
+					filtered = append(filtered, item)
+				}
+			case "SUPPRESSED":
+				if item.ContactTagsSuppressed {
+					filtered = append(filtered, item)
+				}
+			}
+		}
+		result.Items = filtered
+	}
+
+	if contactFilter != "" || !MongoConnected || MongoDB == nil {
 		result.Items = result.Items[min(offset, len(result.Items)):]
 	}
 	result.More = len(result.Items) > pageSize

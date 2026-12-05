@@ -64,3 +64,4 @@ func TestVerifiedNumbersSeedCountAndCampusEndpoint(t *testing.T) {
 		t.Fatalf("unexpected CAMPUS filter response: %+v", campusResp.Data)
 	}
 }
+

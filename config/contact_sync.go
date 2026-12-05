@@ -582,6 +582,44 @@ func SuppressPhoneContactTags(ctx context.Context, phoneE164, actorID, reason st
 	return modified, nil
 }
 
+// UnsuppressPhoneContactTags membuka kembali kunci tag kontak komunitas pada nomor telepon.
+func UnsuppressPhoneContactTags(ctx context.Context, phoneE164 string) (int64, error) {
+	phoneE164 = helper.NormalizePhoneID(phoneE164)
+	if phoneE164 == "" {
+		return 0, nil
+	}
+	now := time.Now().UTC()
+	if MongoConnected && MongoDB != nil {
+		if _, err := MongoDB.Collection(ColContactTagSuppressions).DeleteOne(ctx, bson.M{"phone_e164": phoneE164}); err != nil {
+			return 0, err
+		}
+		res, err := MongoDB.Collection(ColContactTags).UpdateMany(
+			ctx,
+			bson.M{"phone_e164": phoneE164, "hidden_by_moderation": true},
+			bson.M{"$set": bson.M{"hidden_by_moderation": false, "updated_at": now}},
+		)
+		if err != nil {
+			return 0, err
+		}
+		return res.ModifiedCount, nil
+	}
+
+	memMu.Lock()
+	defer memMu.Unlock()
+	delete(memContactSuppressions, phoneE164)
+	var modified int64
+	for uid, userMap := range memContactTags {
+		if doc, ok := userMap[phoneE164]; ok && doc.HiddenByModeration {
+			doc.HiddenByModeration = false
+			doc.UpdatedAt = now
+			userMap[phoneE164] = doc
+			memContactTags[uid] = userMap
+			modified++
+		}
+	}
+	return modified, nil
+}
+
 // ListAdminContactOnlyNumbers mengembalikan daftar nomor yang memiliki tag kontak tanpa dokumen phone_tags.
 func ListAdminContactOnlyNumbers(ctx context.Context, query, normalized string, existingPhones map[string]bool) ([]AdminNumberRow, error) {
 	qLower := strings.ToLower(strings.TrimSpace(query))
@@ -592,17 +630,23 @@ func ListAdminContactOnlyNumbers(ctx context.Context, query, normalized string, 
 	byPhone := make(map[string]*phoneSummary)
 
 	if MongoConnected && MongoDB != nil {
-		// Kumpulkan semua phone_e164 unik dari contact_tags (terbatas untuk tabel admin).
+		// Kumpulkan semua phone_e164 unik dari contact_tags dan contact_tag_suppressions (terbatas untuk tabel admin).
 		filter := bson.M{}
+		supFilter := bson.M{}
 		if qLower != "" {
 			alt := bson.A{
 				bson.M{"phone_e164": primitive.Regex{Pattern: regexpQuoteMeta(query), Options: "i"}},
 				bson.M{"display_tag": primitive.Regex{Pattern: regexpQuoteMeta(query), Options: "i"}},
 			}
+			supAlt := bson.A{
+				bson.M{"phone_e164": primitive.Regex{Pattern: regexpQuoteMeta(query), Options: "i"}},
+			}
 			if normalized != "" && normalized != query {
 				alt = append(alt, bson.M{"phone_e164": primitive.Regex{Pattern: regexpQuoteMeta(normalized)}})
+				supAlt = append(supAlt, bson.M{"phone_e164": primitive.Regex{Pattern: regexpQuoteMeta(normalized)}})
 			}
 			filter["$or"] = alt
+			supFilter["$or"] = supAlt
 		}
 		cur, err := MongoDB.Collection(ColContactTags).Find(ctx, filter, options.Find().SetLimit(500).SetProjection(bson.M{"phone_e164": 1}))
 		if err != nil {
@@ -620,6 +664,25 @@ func ListAdminContactOnlyNumbers(ctx context.Context, query, normalized string, 
 			}
 			if _, ok := byPhone[r.PhoneE164]; !ok {
 				byPhone[r.PhoneE164] = &phoneSummary{}
+			}
+		}
+
+		supCur, err := MongoDB.Collection(ColContactTagSuppressions).Find(ctx, supFilter, options.Find().SetLimit(500).SetProjection(bson.M{"phone_e164": 1}))
+		if err != nil {
+			return nil, err
+		}
+		var supRows []struct {
+			PhoneE164 string `bson:"phone_e164"`
+		}
+		if err := supCur.All(ctx, &supRows); err != nil {
+			return nil, err
+		}
+		for _, r := range supRows {
+			if existingPhones[r.PhoneE164] {
+				continue
+			}
+			if _, ok := byPhone[r.PhoneE164]; !ok {
+				byPhone[r.PhoneE164] = &phoneSummary{suppressed: true}
 			}
 		}
 	} else {
@@ -640,6 +703,21 @@ func ListAdminContactOnlyNumbers(ctx context.Context, query, normalized string, 
 				if _, ok := byPhone[phone]; !ok {
 					byPhone[phone] = &phoneSummary{}
 				}
+			}
+		}
+		for phone := range memContactSuppressions {
+			if existingPhones[phone] {
+				continue
+			}
+			if qLower != "" {
+				match := strings.Contains(strings.ToLower(phone), qLower) ||
+					(normalized != "" && strings.Contains(phone, normalized))
+				if !match {
+					continue
+				}
+			}
+			if _, ok := byPhone[phone]; !ok {
+				byPhone[phone] = &phoneSummary{suppressed: true}
 			}
 		}
 		memMu.RUnlock()

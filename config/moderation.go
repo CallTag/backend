@@ -457,14 +457,20 @@ func OverrideAdminPhone(ctx context.Context, phoneE164, action, reason, actor st
 	if phoneE164 == "" || reason == "" || utf8.RuneCountInString(reason) > 1000 {
 		return model.PhoneTag{}, ErrInvalidDecision
 	}
-	if action != "SET_BLACKLIST" && action != "CLEAR_BLACKLIST" && action != "REVOKE_DANGER" && action != "RECOMPUTE" && action != "CLEAR_CONTACT_TAGS" {
+	if action != "SET_BLACKLIST" && action != "CLEAR_BLACKLIST" && action != "REVOKE_DANGER" && action != "RECOMPUTE" && action != "CLEAR_CONTACT_TAGS" && action != "UNSUPPRESS_CONTACT_TAGS" {
 		return model.PhoneTag{}, ErrInvalidDecision
 	}
 	now := time.Now().UTC()
 	before, _, _ := GetAdminPhone(ctx, phoneE164)
-	if action == "CLEAR_CONTACT_TAGS" {
-		if _, err := SuppressPhoneContactTags(ctx, phoneE164, actor, reason); err != nil {
-			return model.PhoneTag{}, err
+	if action == "CLEAR_CONTACT_TAGS" || action == "UNSUPPRESS_CONTACT_TAGS" {
+		if action == "CLEAR_CONTACT_TAGS" {
+			if _, err := SuppressPhoneContactTags(ctx, phoneE164, actor, reason); err != nil {
+				return model.PhoneTag{}, err
+			}
+		} else {
+			if _, err := UnsuppressPhoneContactTags(ctx, phoneE164); err != nil {
+				return model.PhoneTag{}, err
+			}
 		}
 		var current model.PhoneTag
 		if before != nil {

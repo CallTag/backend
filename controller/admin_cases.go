@@ -258,6 +258,11 @@ func AdminNumberDirectory(w http.ResponseWriter, r *http.Request) {
 	params := r.URL.Query()
 	query := strings.TrimSpace(params.Get("q"))
 	reputation := params.Get("reputation")
+	contactFilter := strings.ToUpper(strings.TrimSpace(params.Get("contact_filter")))
+	if contactFilter != "" && contactFilter != "HAS_CONTACT_TAGS" && contactFilter != "SUPPRESSED" {
+		helper.WriteError(w, 400, "Filter tag kontak tidak valid")
+		return
+	}
 	offset := 0
 	var err error
 	if raw := params.Get("offset"); raw != "" {
@@ -267,7 +272,7 @@ func AdminNumberDirectory(w http.ResponseWriter, r *http.Request) {
 		helper.WriteError(w, 400, "Pencarian atau halaman tidak valid")
 		return
 	}
-	result, err := config.ListAdminNumbers(r.Context(), query, reputation, offset)
+	result, err := config.ListAdminNumbersFiltered(r.Context(), query, reputation, contactFilter, offset)
 	if err != nil {
 		adminCaseError(w, err)
 		return

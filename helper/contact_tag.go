@@ -135,3 +135,4 @@ func MergeTagCounts(primary, secondary []model.TagCount, maxTags int) []model.Ta
 	}
 	return out
 }
+
