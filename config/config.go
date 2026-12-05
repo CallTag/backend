@@ -8,16 +8,37 @@ import (
 
 // Nama-nama koleksi MongoDB sesuai CallTag/PRD.md dan desain Tahap 3.
 const (
-	ColUsers              = "users"
-	ColPhoneTags          = "phone_tags"
-	ColSpamReports        = "spam_reports"
-	ColEmergencyDirectory = "emergency_directory"
-	ColOfficialChannels   = "official_channels"
-	ColModerationCases    = "moderation_cases"
-	ColSyncChanges        = "sync_changes"
-	ColSyncCounters       = "sync_counters"
-	ColRefreshTokens      = "refresh_tokens"
+	ColUsers                  = "users"
+	ColPhoneTags              = "phone_tags"
+	ColSpamReports            = "spam_reports"
+	ColEmergencyDirectory     = "emergency_directory"
+	ColOfficialChannels       = "official_channels"
+	ColModerationCases        = "moderation_cases"
+	ColSyncChanges            = "sync_changes"
+	ColSyncCounters           = "sync_counters"
+	ColRefreshTokens          = "refresh_tokens"
+	ColContactTags            = "contact_tags"
+	ColContactTagSuppressions = "contact_tag_suppressions"
 )
+
+// GetContactTagMinSavers mengembalikan ambang minimal penyimpan unik agar tag kontak ditampilkan (bawaan 1).
+func GetContactTagMinSavers() int {
+	raw := strings.TrimSpace(os.Getenv("CONTACT_TAG_MIN_SAVERS"))
+	if raw == "" {
+		return 1
+	}
+	v := 0
+	for _, r := range raw {
+		if r < '0' || r > '9' {
+			return 1
+		}
+		v = v*10 + int(r-'0')
+	}
+	if v < 1 {
+		return 1
+	}
+	return v
+}
 
 // GetAppEnv mengambil mode lingkungan aplikasi yang dipilih operator.
 func GetAppEnv() string {

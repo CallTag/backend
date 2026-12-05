@@ -145,7 +145,7 @@ func Parse(r io.Reader, extension, kind, source string) ([]Record, error) {
 				return nil, fmt.Errorf("row %d: external lists cannot grant verified status", i+1)
 			}
 			row.Kind = strings.ToUpper(strings.TrimSpace(row.Kind))
-			if row.Kind != "OFFICIAL" && row.Kind != "BUSINESS" && row.Kind != "PUBLIC_SERVICE" {
+			if row.Kind != "OFFICIAL" && row.Kind != "BUSINESS" && row.Kind != "PUBLIC_SERVICE" && row.Kind != "CAMPUS" {
 				return nil, fmt.Errorf("row %d: invalid verified kind", i+1)
 			}
 			u, err := url.Parse(strings.TrimSpace(row.SourceURL))

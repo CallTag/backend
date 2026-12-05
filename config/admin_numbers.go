@@ -14,12 +14,14 @@ import (
 )
 
 type AdminNumberRow struct {
-	Phone       string                `json:"phone_e164" bson:"phone_e164"`
-	Reputation  model.ReputationLevel `json:"reputation_level" bson:"reputation_level"`
-	Category    string                `json:"primary_category_label" bson:"primary_category_label"`
-	Label       string                `json:"top_community_label" bson:"top_community_label"`
-	Tags        []model.TagCount      `json:"tags" bson:"tags"`
-	ReportCount int                   `json:"total_reports" bson:"total_reports"`
+	Phone                 string                `json:"phone_e164" bson:"phone_e164"`
+	Reputation            model.ReputationLevel `json:"reputation_level" bson:"reputation_level"`
+	Category              string                `json:"primary_category_label" bson:"primary_category_label"`
+	Label                 string                `json:"top_community_label" bson:"top_community_label"`
+	Tags                  []model.TagCount      `json:"tags" bson:"tags"`
+	ReportCount           int                   `json:"total_reports" bson:"total_reports"`
+	ContactTagCount       int                   `json:"contact_tag_count,omitempty" bson:"-"`
+	ContactTagsSuppressed bool                  `json:"contact_tags_suppressed,omitempty" bson:"-"`
 }
 
 type AdminNumberPage struct {
@@ -87,10 +89,38 @@ func ListAdminNumbers(ctx context.Context, query, reputation string, offset int)
 				match = match || strings.Contains(strings.ToLower(field), term)
 			}
 			if match {
-				result.Items = append(result.Items, AdminNumberRow{item.PhoneE164, item.ReputationLevel, item.PrimaryCategoryLabel, item.TopCommunityLabel, item.Tags, item.TotalReports})
+				result.Items = append(result.Items, AdminNumberRow{
+					Phone:       item.PhoneE164,
+					Reputation:  item.ReputationLevel,
+					Category:    item.PrimaryCategoryLabel,
+					Label:       item.TopCommunityLabel,
+					Tags:        item.Tags,
+					ReportCount: item.TotalReports,
+				})
 			}
 		}
 		sort.Slice(result.Items, func(i, j int) bool { return result.Items[i].Phone < result.Items[j].Phone })
+	}
+
+	// Sertakan nomor yang hanya memiliki tag kontak komunitas saat filter reputasi kosong atau CLEAN.
+	if reputation == "" || reputation == string(model.ReputationClean) {
+		seen := make(map[string]bool, len(result.Items))
+		for i := range result.Items {
+			seen[result.Items[i].Phone] = true
+			if _, cnt, sup, err := AggregateContactTags(ctx, result.Items[i].Phone, 1); err == nil {
+				result.Items[i].ContactTagCount = cnt
+				result.Items[i].ContactTagsSuppressed = sup
+			}
+		}
+		if offset == 0 || len(result.Items) <= pageSize {
+			if extra, err := ListAdminContactOnlyNumbers(ctx, query, normalized, seen); err == nil && len(extra) > 0 {
+				result.Items = append(result.Items, extra...)
+				sort.Slice(result.Items, func(i, j int) bool { return result.Items[i].Phone < result.Items[j].Phone })
+			}
+		}
+	}
+
+	if !MongoConnected || MongoDB == nil {
 		result.Items = result.Items[min(offset, len(result.Items)):]
 	}
 	result.More = len(result.Items) > pageSize

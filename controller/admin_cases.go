@@ -194,6 +194,7 @@ func AdminPhoneProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	verified, _ := config.GetActiveVerifiedNumber(r.Context(), normalized, time.Now().UTC())
+	contactTags, contactTagCount, contactTagsSuppressed, _ := config.AggregateContactTags(r.Context(), normalized, 1)
 	var visibleAudit interface{} = audits
 	if staff.Role != "ADMIN" {
 		redacted := make([]model.AdminCaseAuditEvent, 0, len(audits))
@@ -209,11 +210,14 @@ func AdminPhoneProfile(w http.ResponseWriter, r *http.Request) {
 		visibleAudit = redacted
 	}
 	helper.WriteSuccess(w, 200, "Phone profile", map[string]interface{}{
-		"phone":    phone,
-		"verified": verified,
-		"reports":  staffReportsWithEvidence(reports),
-		"cases":    cases,
-		"audit":    visibleAudit,
+		"phone":                   phone,
+		"verified":                verified,
+		"contact_tags":            contactTags,
+		"contact_tag_count":       contactTagCount,
+		"contact_tags_suppressed": contactTagsSuppressed,
+		"reports":                 staffReportsWithEvidence(reports),
+		"cases":                   cases,
+		"audit":                   visibleAudit,
 	})
 }
 

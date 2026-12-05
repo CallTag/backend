@@ -386,6 +386,11 @@ func applyDecision(ctx context.Context, c *model.ModerationCase) error {
 				return err
 			}
 		}
+		if c.Type == "DISPUTE" && d.Action == "ACCEPT" {
+			if _, err := SuppressPhoneContactTags(ctx, c.PhoneE164, d.Actor, "sanggahan disetujui: "+d.Reason); err != nil {
+				return err
+			}
+		}
 		// Always re-read current reports: a restart never replays a stale score snapshot.
 		if _, err := recomputePhoneTagMongo(ctx, MongoDB.Collection(ColSpamReports), MongoDB.Collection(ColPhoneTags), c.PhoneE164); err != nil {
 			return err
@@ -427,6 +432,11 @@ func applyDecision(ctx context.Context, c *model.ModerationCase) error {
 		}
 		appendSyncChangeMemoryLocked(op, "PHONE_TAG", c.PhoneE164, buildPhoneTagSyncPayload(p))
 		memMu.Unlock()
+		if c.Type == "DISPUTE" && d.Action == "ACCEPT" {
+			if _, err := SuppressPhoneContactTags(ctx, c.PhoneE164, d.Actor, "sanggahan disetujui: "+d.Reason); err != nil {
+				return err
+			}
+		}
 	}
 	c.Status = decisionStatus(d.Action)
 	c.ResolutionNotes = d.Reason
@@ -447,10 +457,29 @@ func OverrideAdminPhone(ctx context.Context, phoneE164, action, reason, actor st
 	if phoneE164 == "" || reason == "" || utf8.RuneCountInString(reason) > 1000 {
 		return model.PhoneTag{}, ErrInvalidDecision
 	}
-	if action != "SET_BLACKLIST" && action != "CLEAR_BLACKLIST" && action != "REVOKE_DANGER" && action != "RECOMPUTE" {
+	if action != "SET_BLACKLIST" && action != "CLEAR_BLACKLIST" && action != "REVOKE_DANGER" && action != "RECOMPUTE" && action != "CLEAR_CONTACT_TAGS" {
 		return model.PhoneTag{}, ErrInvalidDecision
 	}
 	now := time.Now().UTC()
+	before, _, _ := GetAdminPhone(ctx, phoneE164)
+	if action == "CLEAR_CONTACT_TAGS" {
+		if _, err := SuppressPhoneContactTags(ctx, phoneE164, actor, reason); err != nil {
+			return model.PhoneTag{}, err
+		}
+		var current model.PhoneTag
+		if before != nil {
+			current = *before
+		} else {
+			current = model.PhoneTag{
+				PhoneE164:       phoneE164,
+				CountryCode:     "ID",
+				Carrier:         helper.DetectIndonesianCarrier(phoneE164),
+				ReputationLevel: model.ReputationClean,
+			}
+		}
+		_ = RecordAdminAudit(ctx, actor, "PHONE_OVERRIDE", helper.HashIdentity(phoneE164), action+": "+reason, before, current)
+		return current, nil
+	}
 	if action == "SET_BLACKLIST" {
 		if activeVerified, err := GetActiveVerifiedNumber(ctx, phoneE164, now); err != nil {
 			return model.PhoneTag{}, err
@@ -459,7 +488,6 @@ func OverrideAdminPhone(ctx context.Context, phoneE164, action, reason, actor st
 		}
 	}
 
-	before, _, _ := GetAdminPhone(ctx, phoneE164)
 	var updated model.PhoneTag
 	var err error
 	if MongoConnected && MongoDB != nil {

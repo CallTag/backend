@@ -55,6 +55,15 @@ func URL(w http.ResponseWriter, r *http.Request) {
 	case path == "/api/v1/me":
 		controller.MeHandler(w, r)
 
+	case path == "/api/v1/contacts/sync":
+		controller.ContactsSyncHandler(w, r)
+
+	case path == "/api/v1/contacts/sync/status":
+		controller.ContactsSyncStatusHandler(w, r)
+
+	case path == "/api/v1/verified-numbers":
+		controller.GetVerifiedNumbers(w, r)
+
 	case strings.HasPrefix(path, "/api/v1/phones/") && strings.HasSuffix(path, "/reports") && !strings.Contains(strings.TrimSuffix(strings.TrimPrefix(path, "/api/v1/phones/"), "/reports"), "/"):
 		controller.GetPhoneReports(w, r)
 

@@ -51,9 +51,12 @@ type User struct {
 	Role             string             `json:"role" bson:"role"`
 	TrustWeight      float64            `json:"trust_weight" bson:"trust_weight"`
 	AccuracyStats    AccuracyStats      `json:"accuracy_stats" bson:"accuracy_stats"`
-	DailyReportCount int                `json:"daily_report_count" bson:"daily_report_count"`
-	LastReportAt     time.Time          `json:"last_report_at,omitempty" bson:"last_report_at,omitempty"`
-	TokenVersion     int                `json:"token_version" bson:"token_version"`
+	DailyReportCount   int                `json:"daily_report_count" bson:"daily_report_count"`
+	LastReportAt       time.Time          `json:"last_report_at,omitempty" bson:"last_report_at,omitempty"`
+	ContactSyncEnabled bool               `json:"contact_sync_enabled,omitempty" bson:"contact_sync_enabled,omitempty"`
+	ContactSyncCount   int                `json:"contact_sync_count,omitempty" bson:"contact_sync_count,omitempty"`
+	LastContactSyncAt  *time.Time         `json:"last_contact_sync_at,omitempty" bson:"last_contact_sync_at,omitempty"`
+	TokenVersion       int                `json:"token_version" bson:"token_version"`
 	Status           string             `json:"status" bson:"status"`
 	CreatedAt        time.Time          `json:"created_at" bson:"created_at"`
 	UpdatedAt        time.Time          `json:"updated_at" bson:"updated_at"`
@@ -244,6 +247,7 @@ type LookupResponse struct {
 	PrimaryCategory          CategoryCode    `json:"primary_category,omitempty"`
 	PrimaryCategoryLabel     string          `json:"primary_category_label,omitempty"`
 	TopCommunityLabel        string          `json:"top_community_label,omitempty"`
+	ContactTagCount          int             `json:"contact_tag_count,omitempty"`
 	Tags                     []TagCount      `json:"tags"`
 	CategoryBreakdown        map[string]int  `json:"category_breakdown"`
 	UniqueReporters          int             `json:"unique_reporters"`
@@ -410,4 +414,62 @@ type SyncChangesResponse struct {
 	NextCursor string       `json:"next_cursor"`
 	HasMore    bool         `json:"has_more"`
 	SyncedAt   time.Time    `json:"synced_at"`
+}
+
+// ContactTag merepresentasikan satu kontribusi tag nama buku kontak per (contributor_id, phone_e164).
+type ContactTag struct {
+	ID                 primitive.ObjectID `json:"id,omitempty" bson:"_id,omitempty"`
+	ContributorID      string             `json:"-" bson:"contributor_id"`
+	PhoneE164          string             `json:"phone_e164" bson:"phone_e164"`
+	DisplayTag         string             `json:"display_tag" bson:"display_tag"`
+	NormalizedTag      string             `json:"normalized_tag" bson:"normalized_tag"`
+	SyncSessionID      string             `json:"-" bson:"sync_session_id,omitempty"`
+	HiddenByModeration bool               `json:"hidden_by_moderation,omitempty" bson:"hidden_by_moderation,omitempty"`
+	CreatedAt          time.Time          `json:"created_at" bson:"created_at"`
+	UpdatedAt          time.Time          `json:"updated_at" bson:"updated_at"`
+}
+
+// ContactTagSuppression mencatat nomor telepon yang tag kontaknya disembunyikan permanen pasca sanggahan/moderasi.
+type ContactTagSuppression struct {
+	ID           primitive.ObjectID `json:"-" bson:"_id,omitempty"`
+	PhoneE164    string             `json:"phone_e164" bson:"phone_e164"`
+	Reason       string             `json:"reason" bson:"reason"`
+	ActorID      string             `json:"-" bson:"actor_id"`
+	SuppressedAt time.Time          `json:"suppressed_at" bson:"suppressed_at"`
+}
+
+// ContactSyncItem adalah satu pasangan nomor + nama kontak dalam batch POST /api/v1/contacts/sync.
+type ContactSyncItem struct {
+	Phone string `json:"phone"`
+	Label string `json:"label"`
+}
+
+// ContactSyncRequest adalah payload request untuk POST /api/v1/contacts/sync.
+type ContactSyncRequest struct {
+	Contacts      []ContactSyncItem `json:"contacts"`
+	SyncSessionID string            `json:"sync_session_id,omitempty"`
+	IsFinalBatch  bool              `json:"is_final_batch,omitempty"`
+	PruneRemoved  bool              `json:"prune_removed,omitempty"`
+}
+
+// ContactSyncResponse adalah payload response untuk POST /api/v1/contacts/sync.
+type ContactSyncResponse struct {
+	Accepted         int       `json:"accepted"`
+	Skipped          int       `json:"skipped"`
+	Pruned           int       `json:"pruned"`
+	TotalContributed int       `json:"total_contributed"`
+	LastSyncedAt     time.Time `json:"last_synced_at"`
+}
+
+// ContactSyncStatusResponse adalah payload response untuk GET /api/v1/contacts/sync/status.
+type ContactSyncStatusResponse struct {
+	Enabled          bool       `json:"enabled"`
+	TotalContributed int        `json:"total_contributed"`
+	LastSyncedAt     *time.Time `json:"last_synced_at,omitempty"`
+}
+
+// ContactSyncDeleteResponse adalah payload response untuk DELETE /api/v1/contacts/sync.
+type ContactSyncDeleteResponse struct {
+	DeletedCount int64 `json:"deleted_count"`
+	Enabled      bool  `json:"enabled"`
 }

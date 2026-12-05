@@ -494,6 +494,7 @@ async function openNumber(number) {
     ['Skor risiko', phone.risk_score ?? '—'],
     ['Kategori', phone.primary_category_label || '—'],
     ['Pelapor unik / total', `${phone.unique_reporters ?? 0} unik / ${phone.total_reports ?? 0} total`],
+    ['Penyimpan buku kontak', `${data.contact_tag_count ?? 0} orang` + (data.contact_tags_suppressed ? ' (Disembunyikan / dikunci)' : '')],
     ['Daftar hitam resmi', phone.is_official_blacklisted ? 'Aktif' : 'Tidak'],
     ['Konfirmasi bahaya moderator', phone.moderator_confirmed_danger ? `Aktif (${date(phone.moderator_confirmed_at)})` : 'Tidak'],
     ['Terakhir dilaporkan', date(phone.last_reported_at)]
@@ -512,6 +513,7 @@ async function openNumber(number) {
       ['SET_BLACKLIST', 'Tandai Daftar Hitam Resmi (DANGER_SCAM)'],
       ['CLEAR_BLACKLIST', 'Cabut Daftar Hitam Resmi'],
       ['REVOKE_DANGER', 'Cabut Konfirmasi Bahaya Moderator'],
+      ['CLEAR_CONTACT_TAGS', 'Hapus & Kunci Tag Kontak Komunitas'],
       ['RECOMPUTE', 'Hitung Ulang Reputasi & Sinkronkan']
     ]) {
       const opt = node('option', txt);
@@ -553,7 +555,18 @@ async function openNumber(number) {
     detail.append(box);
   }
 
-  detail.append(node('h4', 'Tag komunitas'));
+  detail.append(node('h4', 'Tag buku kontak komunitas'));
+  if (data.contact_tags_suppressed) {
+    detail.append(node('p', 'Tag buku kontak pada nomor ini telah disembunyikan & dikunci oleh moderasi.', 'muted'));
+  } else if (data.contact_tags?.length) {
+    const cTags = node('ul');
+    cTags.append(...data.contact_tags.map(tag => node('li', `${tag.tag} · ${tag.count} penyimpan`)));
+    detail.append(cTags);
+  } else {
+    detail.append(node('p', 'Belum ada tag dari buku kontak.', 'muted'));
+  }
+
+  detail.append(node('h4', 'Tag komunitas (laporan)'));
   if (phone.tags?.length) {
     const tags = node('ul');
     tags.append(...phone.tags.map(tag => node('li', `${tag.tag} · ${tag.count} suara`)));
@@ -624,7 +637,7 @@ const curationFields = {
   'verified-numbers': [
     ['phone_e164', 'Nomor telepon', 'tel', true],
     ['display_label', 'Nama yang ditampilkan', 'text', true],
-    ['kind', 'Kategori', ['BUSINESS', 'OFFICIAL', 'PUBLIC_SERVICE']],
+    ['kind', 'Kategori', ['BUSINESS', 'OFFICIAL', 'PUBLIC_SERVICE', 'CAMPUS']],
     ['status', 'Status', ['ACTIVE', 'INACTIVE', 'REVOKED']],
     ['expires_at', 'Berlaku sampai', 'datetime-local', true]
   ],
@@ -665,7 +678,7 @@ const sourceFields = [
   ['verified_at', 'Terakhir diverifikasi', 'datetime-local', true]
 ];
 const fieldLabels = {
-  BUSINESS: 'Bisnis', OFFICIAL: 'Instansi resmi', PUBLIC_SERVICE: 'Layanan publik',
+  BUSINESS: 'Bisnis', OFFICIAL: 'Instansi resmi', PUBLIC_SERVICE: 'Layanan publik', CAMPUS: 'Layanan kampus',
   ACTIVE: 'Aktif', INACTIVE: 'Nonaktif', REVOKED: 'Dicabut',
   LOCAL: 'Daerah', NATIONAL: 'Nasional', AMBULANS_RS: 'Ambulans / rumah sakit', JASA_MARGA: 'Jasa Marga'
 };

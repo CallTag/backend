@@ -26,6 +26,8 @@ func initQATestStorage(t *testing.T, dbName string) bool {
 	config.ResetMemoryForTest()
 	controller.ResetStaffLoginLimiterForTest()
 	controller.ResetGuestDisputeLimiterForTest()
+	controller.ResetContactSyncLimiterForTest()
+	controller.ResetLookupLimiterForTest()
 	t.Setenv("APP_ENV", "dev")
 	t.Setenv("STAFF_ALLOW_MEMORY", "true")
 	t.Setenv("JWT_SECRET", "0123456789abcdef0123456789abcdef0123456789abcdef")
@@ -321,7 +323,7 @@ func TestQA_K02_K04_IdempotencyAndSyncCursorMongo(t *testing.T) {
 
 	seenKeys := make(map[string]bool)
 	cursor := ""
-	for page := 0; page < 50; page++ {
+	for page := 0; page < 250; page++ {
 		path := "/api/v1/sync/changes?limit=1"
 		if cursor != "" {
 			path += "&cursor=" + cursor
@@ -381,6 +383,8 @@ func TestQA_K03_DisputeAndCasePersistAcrossRestartMongo(t *testing.T) {
 	config.ResetMemoryForTest()
 	controller.ResetStaffLoginLimiterForTest()
 	controller.ResetGuestDisputeLimiterForTest()
+	controller.ResetContactSyncLimiterForTest()
+	controller.ResetLookupLimiterForTest()
 	config.InitDatabase()
 	if !config.MongoConnected || config.MongoDB == nil {
 		t.Fatal("Re-koneksi MongoDB setelah restart simulasi gagal")

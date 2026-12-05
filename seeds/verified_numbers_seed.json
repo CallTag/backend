@@ -30,6 +30,16 @@
     "status": "ACTIVE"
   },
   {
+    "phone_e164": "14017",
+    "kind": "OFFICIAL",
+    "display_label": "Contact BRI 14017",
+    "source_url": "https://bri.co.id/en/contact-us",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
     "phone_e164": "14000",
     "kind": "OFFICIAL",
     "display_label": "Mandiri Call",
@@ -60,6 +70,296 @@
     "status": "ACTIVE"
   },
   {
+    "phone_e164": "1500286",
+    "kind": "OFFICIAL",
+    "display_label": "BTN Contact Center",
+    "source_url": "https://www.btn.co.id",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "150286",
+    "kind": "OFFICIAL",
+    "display_label": "BTN Call 150286",
+    "source_url": "https://www.btn.co.id",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+6287771500286",
+    "kind": "OFFICIAL",
+    "display_label": "WhatsApp Resmi Bank BTN",
+    "source_url": "https://www.btn.co.id",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "14041",
+    "kind": "OFFICIAL",
+    "display_label": "CIMB Niaga Call Center",
+    "source_url": "https://www.cimbniaga.co.id/id/personal/bantuan",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "1500090",
+    "kind": "OFFICIAL",
+    "display_label": "Hello Danamon",
+    "source_url": "https://www.danamon.co.id/id/Tentang-Danamon/Hubungi-Kami",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+622123546100",
+    "kind": "OFFICIAL",
+    "display_label": "Hello Danamon (PSTN)",
+    "source_url": "https://www.danamon.co.id/id/Tentang-Danamon/Hubungi-Kami",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+6285811500090",
+    "kind": "OFFICIAL",
+    "display_label": "WhatsApp Resmi Danamon Chat",
+    "source_url": "https://www.danamon.co.id/id/Tentang-Danamon/Hubungi-Kami",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "1500111",
+    "kind": "OFFICIAL",
+    "display_label": "PermataTel",
+    "source_url": "https://www.permatabank.com/id/hubungi-kami",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+6281181100056",
+    "kind": "OFFICIAL",
+    "display_label": "WhatsApp Resmi PermataBank",
+    "source_url": "https://www.permatabank.com/id/hubungi-kami",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "1500999",
+    "kind": "OFFICIAL",
+    "display_label": "Tanya OCBC",
+    "source_url": "https://www.ocbc.id/id/hubungi-kami",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+622126506300",
+    "kind": "OFFICIAL",
+    "display_label": "Tanya OCBC (PSTN)",
+    "source_url": "https://www.ocbc.id/id/hubungi-kami",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+628121500999",
+    "kind": "OFFICIAL",
+    "display_label": "WhatsApp Resmi OCBC",
+    "source_url": "https://www.ocbc.id/id/hubungi-kami",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "1500611",
+    "kind": "OFFICIAL",
+    "display_label": "Maybank Indonesia Customer Care",
+    "source_url": "https://www.maybank.co.id/others/hubungi-kami",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+622178869811",
+    "kind": "OFFICIAL",
+    "display_label": "Maybank Indonesia (PSTN)",
+    "source_url": "https://www.maybank.co.id/others/hubungi-kami",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "1500678",
+    "kind": "OFFICIAL",
+    "display_label": "Call Panin",
+    "source_url": "https://www.panin.co.id",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "60678",
+    "kind": "OFFICIAL",
+    "display_label": "Call Panin (Seluler)",
+    "source_url": "https://www.panin.co.id",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+62212515555",
+    "kind": "OFFICIAL",
+    "display_label": "Panin Bank (PSTN)",
+    "source_url": "https://www.panin.co.id",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+628041500010",
+    "kind": "OFFICIAL",
+    "display_label": "MegaCall (Bank Mega)",
+    "source_url": "https://www.bankmega.com/id/tentang-kami/hubungi-kami",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+622129601600",
+    "kind": "OFFICIAL",
+    "display_label": "MegaCall (PSTN)",
+    "source_url": "https://www.bankmega.com/id/tentang-kami/hubungi-kami",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+6282208225000",
+    "kind": "OFFICIAL",
+    "display_label": "WhatsApp Resmi Bank Mega (MILA)",
+    "source_url": "https://www.bankmega.com/id/tentang-kami/hubungi-kami",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "1500746",
+    "kind": "OFFICIAL",
+    "display_label": "Tanya Jago (Bank Jago)",
+    "source_url": "https://www.jago.com/id/support/contact-us",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+622130000746",
+    "kind": "OFFICIAL",
+    "display_label": "Bank Jago (PSTN)",
+    "source_url": "https://www.jago.com/id/support/contact-us",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+628170007460",
+    "kind": "OFFICIAL",
+    "display_label": "WhatsApp Resmi Bank Jago",
+    "source_url": "https://www.jago.com/id/support/contact-us",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "1500130",
+    "kind": "OFFICIAL",
+    "display_label": "SeaBank Customer Service",
+    "source_url": "https://www.seabank.co.id/bantuan",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+622150867070",
+    "kind": "OFFICIAL",
+    "display_label": "SeaBank Indonesia (PSTN)",
+    "source_url": "https://www.seabank.co.id/bantuan",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "1500668",
+    "kind": "OFFICIAL",
+    "display_label": "haloblu (blu by BCA Digital)",
+    "source_url": "https://www.blubybcadigital.id/hubungi-kami",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+628116500668",
+    "kind": "OFFICIAL",
+    "display_label": "WhatsApp Resmi blu by BCA Digital",
+    "source_url": "https://www.blubybcadigital.id/hubungi-kami",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "1500365",
+    "kind": "OFFICIAL",
+    "display_label": "Jenius Help (Bank SMBC Indonesia)",
+    "source_url": "https://www.jenius.com/contact",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+622180605299",
+    "kind": "OFFICIAL",
+    "display_label": "Jenius Help (PSTN)",
+    "source_url": "https://www.jenius.com/contact",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
     "phone_e164": "157",
     "kind": "PUBLIC_SERVICE",
     "display_label": "Kontak OJK 157",
@@ -67,6 +367,26 @@
     "verified_by": "official-domain-review:2026-11-16",
     "verified_at": "2026-11-16T00:00:00Z",
     "expires_at": "2027-05-16T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+6281157157157",
+    "kind": "PUBLIC_SERVICE",
+    "display_label": "WhatsApp Resmi Kontak OJK 157",
+    "source_url": "https://ojk.go.id/id/berita-dan-kegiatan/publikasi/Pages/Jadwal-Operasional-Kontak-157.aspx",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "159",
+    "kind": "PUBLIC_SERVICE",
+    "display_label": "Call Center Kementerian Komdigi",
+    "source_url": "https://www.komdigi.go.id",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
     "status": "ACTIVE"
   },
   {
@@ -120,13 +440,103 @@
     "status": "ACTIVE"
   },
   {
+    "phone_e164": "1500567",
+    "kind": "PUBLIC_SERVICE",
+    "display_label": "Halo Kemenkes 1500567",
+    "source_url": "https://www.kemkes.go.id",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+6281110500567",
+    "kind": "PUBLIC_SERVICE",
+    "display_label": "WhatsApp Resmi Kemenkes",
+    "source_url": "https://www.kemkes.go.id",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "168",
+    "kind": "PUBLIC_SERVICE",
+    "display_label": "Halo Dukcapil Kemendagri",
+    "source_url": "https://dukcapil.kemendagri.go.id",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+628118781168",
+    "kind": "PUBLIC_SERVICE",
+    "display_label": "WhatsApp Resmi Dukcapil Kemendagri",
+    "source_url": "https://dukcapil.kemendagri.go.id",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "121",
+    "kind": "PUBLIC_SERVICE",
+    "display_label": "Contact Center KAI 121",
+    "source_url": "https://www.kai.id",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+6281122233121",
+    "kind": "PUBLIC_SERVICE",
+    "display_label": "WhatsApp Resmi KAI 121",
+    "source_url": "https://www.kai.id",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "135",
+    "kind": "PUBLIC_SERVICE",
+    "display_label": "Pertamina Call Center 135",
+    "source_url": "https://www.pertamina.com",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+628111350135",
+    "kind": "PUBLIC_SERVICE",
+    "display_label": "WhatsApp Resmi Pertamina 135",
+    "source_url": "https://www.pertamina.com",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
     "phone_e164": "1500161",
     "kind": "PUBLIC_SERVICE",
-    "display_label": "Halo Pos",
+    "display_label": "Halo Pos Indonesia",
     "source_url": "https://admin-piol.posindonesia.co.id/media/Annual%20Report%20PosIND%202024.pdf",
     "verified_by": "official-domain-review:2026-11-16",
     "verified_at": "2026-11-16T00:00:00Z",
     "expires_at": "2027-05-16T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+62811500161",
+    "kind": "PUBLIC_SERVICE",
+    "display_label": "WhatsApp Resmi Pos Indonesia",
+    "source_url": "https://www.posindonesia.co.id",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
     "status": "ACTIVE"
   },
   {
@@ -150,6 +560,66 @@
     "status": "ACTIVE"
   },
   {
+    "phone_e164": "+622150200050",
+    "kind": "BUSINESS",
+    "display_label": "SiCepat Ekspres Call Center",
+    "source_url": "https://www.sicepat.com",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+6281319200030",
+    "kind": "BUSINESS",
+    "display_label": "WhatsApp Resmi SiCepat Ekspres",
+    "source_url": "https://www.sicepat.com",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+622150663333",
+    "kind": "BUSINESS",
+    "display_label": "Anteraja Customer Service",
+    "source_url": "https://anteraja.id",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "1500125",
+    "kind": "BUSINESS",
+    "display_label": "TIKI Customer Service",
+    "source_url": "https://www.tiki.id",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+622129794100",
+    "kind": "BUSINESS",
+    "display_label": "Ninja Xpress Indonesia",
+    "source_url": "https://www.ninjaxpress.co",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+622180820072",
+    "kind": "BUSINESS",
+    "display_label": "Lion Parcel Customer Care",
+    "source_url": "https://lionparcel.com",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
     "phone_e164": "+62211500702",
     "kind": "BUSINESS",
     "display_label": "Shopee (panggilan resmi, bukan pengaduan)",
@@ -157,6 +627,36 @@
     "verified_by": "official-domain-review:2026-11-16",
     "verified_at": "2026-11-16T00:00:00Z",
     "expires_at": "2027-05-16T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+622139500300",
+    "kind": "BUSINESS",
+    "display_label": "Shopee Indonesia Call Center",
+    "source_url": "https://help.shopee.co.id",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+622180640090",
+    "kind": "BUSINESS",
+    "display_label": "Lazada Indonesia Call Center",
+    "source_url": "https://www.lazada.co.id",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+628041871871",
+    "kind": "BUSINESS",
+    "display_label": "Blibli Care",
+    "source_url": "https://www.blibli.com/faq/contact-us",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
     "status": "ACTIVE"
   },
   {
@@ -177,6 +677,116 @@
     "verified_by": "official-domain-review:2026-11-16",
     "verified_at": "2026-11-16T00:00:00Z",
     "expires_at": "2027-05-16T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "1500729",
+    "kind": "BUSINESS",
+    "display_label": "GoPay Customer Service",
+    "source_url": "https://www.gopay.co.id",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+622180602109",
+    "kind": "BUSINESS",
+    "display_label": "LinkAja Customer Service",
+    "source_url": "https://www.linkaja.id",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "188",
+    "kind": "BUSINESS",
+    "display_label": "Telkomsel & IndiHome Call Center",
+    "source_url": "https://www.telkomsel.com",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "185",
+    "kind": "BUSINESS",
+    "display_label": "Indosat Ooredoo Hutchison Care",
+    "source_url": "https://indosatooredoo.com",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "817",
+    "kind": "BUSINESS",
+    "display_label": "XL Axiata Care",
+    "source_url": "https://www.xl.co.id",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "888",
+    "kind": "BUSINESS",
+    "display_label": "Smartfren Customer Care",
+    "source_url": "https://www.smartfren.com",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+622150100088",
+    "kind": "BUSINESS",
+    "display_label": "Smartfren (PSTN)",
+    "source_url": "https://www.smartfren.com",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "1500933",
+    "kind": "BUSINESS",
+    "display_label": "Biznet Home Care",
+    "source_url": "https://www.biznethome.net",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+628041807807",
+    "kind": "BUSINESS",
+    "display_label": "Garuda Indonesia Call Center",
+    "source_url": "https://www.garuda-indonesia.com",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+622123519999",
+    "kind": "BUSINESS",
+    "display_label": "Garuda Indonesia (PSTN)",
+    "source_url": "https://www.garuda-indonesia.com",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
+    "status": "ACTIVE"
+  },
+  {
+    "phone_e164": "+628112807807",
+    "kind": "BUSINESS",
+    "display_label": "WhatsApp Resmi Garuda Indonesia",
+    "source_url": "https://www.garuda-indonesia.com",
+    "verified_by": "official-domain-review:2026-12-05",
+    "verified_at": "2026-12-05T00:00:00Z",
+    "expires_at": "2027-06-05T00:00:00Z",
     "status": "ACTIVE"
   }
 ]

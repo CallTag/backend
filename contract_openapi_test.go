@@ -167,8 +167,8 @@ func TestQA_T602_OpenAPIContractParity(t *testing.T) {
 	initQATestStorage(t, "calltag_qa_contract")
 	doc := loadOpenAPIDoc(t)
 
-	if v, _ := doc.Info["version"].(string); v != "1.2.0" {
-		t.Fatalf("Expected openapi.json version 1.2.0, got %q", v)
+	if v, _ := doc.Info["version"].(string); v != "1.3.0" {
+		t.Fatalf("Expected openapi.json version 1.3.0, got %q", v)
 	}
 
 	// 1. Verifikasi enum CategoryCode (termasuk INFO_TAG), ReputationLevel, dan CallType sinkron dengan backend
@@ -300,8 +300,11 @@ func TestQA_T602_OpenAPIContractParity(t *testing.T) {
 				body = map[string]string{"install_id": "inst-route-probe", "display_name": "Probe"}
 			case tmpl == "/api/v1/auth/refresh":
 				body = map[string]string{"refresh_token": refreshToken}
-			case tmpl == "/api/v1/me":
+			case tmpl == "/api/v1/me" || tmpl == "/api/v1/contacts/sync/status":
 				headers["Authorization"] = "Bearer " + deviceToken
+			case tmpl == "/api/v1/contacts/sync":
+				headers["Authorization"] = "Bearer " + deviceToken
+				body = map[string]any{"contacts": []map[string]string{{"phone": "081234567890", "label": "Teman"}}}
 			case tmpl == "/api/v1/reports":
 				headers["Authorization"] = "Bearer " + deviceToken
 				body = map[string]string{"phone": "081345670088", "category_code": "PINJOL_DC", "custom_tag": "Pinjol"}
@@ -333,6 +336,8 @@ func TestQA_T602_OpenAPIContractParity(t *testing.T) {
 		{"healthz", "/healthz", http.MethodGet, "/healthz", nil, nil, http.StatusOK},
 		{"readyz", "/readyz", http.MethodGet, "/readyz", nil, nil, http.StatusOK},
 		{"me", "/api/v1/me", http.MethodGet, "/api/v1/me", map[string]string{"Authorization": "Bearer " + deviceToken}, nil, http.StatusOK},
+		{"contacts_sync_status", "/api/v1/contacts/sync/status", http.MethodGet, "/api/v1/contacts/sync/status", map[string]string{"Authorization": "Bearer " + deviceToken}, nil, http.StatusOK},
+		{"verified_numbers", "/api/v1/verified-numbers", http.MethodGet, "/api/v1/verified-numbers", nil, nil, http.StatusOK},
 		{"phone_lookup_scam", "/api/v1/phones/{e164}", http.MethodGet, "/api/v1/phones/+6281299887766", nil, nil, http.StatusOK},
 		{"phone_lookup_info_tag", "/api/v1/phones/{e164}", http.MethodGet, "/api/v1/phones/+6281345670099", nil, nil, http.StatusOK},
 		{"phone_lookup_verified", "/api/v1/phones/{e164}", http.MethodGet, "/api/v1/phones/+6221500111", nil, nil, http.StatusOK},

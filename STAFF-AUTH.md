@@ -8,7 +8,7 @@ Sessions use `staff_sessions`: only SHA-256 token hashes are persisted, alongsid
 
 `POST /api/v1/admin/login` accepts `{username,password,totp_code}` (`totp` is an alias). `GET /api/v1/admin/auth/session` restores `{id,username,role,csrf_token}`. `POST /api/v1/admin/logout` requires the returned `X-CSRF-Token`. The `/auth/login` and `/auth/logout` aliases share these handlers. Every mutating staff request needs that CSRF header, and any supplied Origin must match the request host. Admin responses disable caching and do not opt into credentialed cross-origin access.
 
-The login limit is five attempts per transport peer IP per fifteen minutes, including successful attempts. Forwarded headers are ignored; behind a reverse proxy this conservatively limits the proxy peer. Deploy one backend instance for this in-process limiter; configure a trusted edge limiter for larger deployments.
+The login limit is five attempts per resolved client IP per fifteen minutes, including successful attempts. Forwarded headers are ignored by default and only honored when the transport peer IP matches a CIDR explicitly listed in `TRUSTED_PROXY_CIDRS` (evaluating `X-Forwarded-For` right-to-left for the first untrusted IP); behind an unconfigured reverse proxy this conservatively limits the proxy peer. Deploy one backend instance for this in-process limiter; configure a trusted edge limiter for larger deployments.
 
 ## Initial account
 

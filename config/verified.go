@@ -27,7 +27,7 @@ func validateVerifiedNumber(v model.VerifiedNumber) error {
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || !verifiedPhonePattern.MatchString(v.PhoneE164) || strings.TrimSpace(v.DisplayLabel) == "" || strings.TrimSpace(v.VerifiedBy) == "" || v.VerifiedAt.IsZero() || v.ExpiresAt.IsZero() || !v.ExpiresAt.After(v.VerifiedAt) {
 		return errors.New("verified number requires canonical phone, HTTPS source, curator, label and valid verification/expiry dates")
 	}
-	if v.Kind != "OFFICIAL" && v.Kind != "BUSINESS" && v.Kind != "PUBLIC_SERVICE" {
+	if v.Kind != "OFFICIAL" && v.Kind != "BUSINESS" && v.Kind != "PUBLIC_SERVICE" && v.Kind != "CAMPUS" {
 		return errors.New("invalid verified kind")
 	}
 	if v.Status != "ACTIVE" && v.Status != "REVOKED" && v.Status != "INACTIVE" {
@@ -139,7 +139,7 @@ func EnsureVerifiedIndexesAndSeed(ctx context.Context) error {
 	for _, key := range []string{"phone_e164", "display_label", "source_url", "verified_by"} {
 		properties[key] = bson.M{"bsonType": "string", "minLength": 1}
 	}
-	properties["kind"] = bson.M{"enum": bson.A{"OFFICIAL", "BUSINESS", "PUBLIC_SERVICE"}}
+	properties["kind"] = bson.M{"enum": bson.A{"OFFICIAL", "BUSINESS", "PUBLIC_SERVICE", "CAMPUS"}}
 	properties["status"] = bson.M{"enum": bson.A{"ACTIVE", "REVOKED", "INACTIVE"}}
 	properties["verified_at"] = bson.M{"bsonType": "date"}
 	properties["expires_at"] = bson.M{"bsonType": "date"}
@@ -180,4 +180,54 @@ func flushVerifiedSync(ctx context.Context, item model.VerifiedNumber) error {
 	}
 	_, err := MongoDB.Collection(ColVerifiedNumbers).UpdateOne(ctx, bson.M{"phone_e164": item.PhoneE164, "verified_at": item.VerifiedAt, "expires_at": item.ExpiresAt, "status": item.Status}, bson.M{"$unset": bson.M{"sync_pending": ""}})
 	return err
+}
+
+// ListActiveVerifiedNumbers mengembalikan daftar nomor terverifikasi yang masih aktif untuk direktori publik & sinkronisasi offline.
+func ListActiveVerifiedNumbers(ctx context.Context, kind, query string, now time.Time) ([]model.VerifiedNumber, error) {
+	kind = strings.ToUpper(strings.TrimSpace(kind))
+	query = strings.ToLower(strings.TrimSpace(query))
+	now = now.UTC()
+
+	var raw []model.VerifiedNumber
+	if MongoConnected && MongoDB != nil {
+		filter := bson.M{
+			"status":      "ACTIVE",
+			"expires_at":  bson.M{"$gt": now},
+			"verified_at": bson.M{"$lte": now},
+		}
+		if kind != "" {
+			filter["kind"] = kind
+		}
+		cur, err := MongoDB.Collection(ColVerifiedNumbers).Find(ctx, filter)
+		if err != nil {
+			return nil, err
+		}
+		if err := cur.All(ctx, &raw); err != nil {
+			return nil, err
+		}
+	} else {
+		memMu.RLock()
+		for _, item := range memVerifiedNumbers {
+			raw = append(raw, item)
+		}
+		memMu.RUnlock()
+	}
+
+	out := make([]model.VerifiedNumber, 0, len(raw))
+	for _, item := range raw {
+		if !isVerifiedActive(item, now) {
+			continue
+		}
+		if kind != "" && item.Kind != kind {
+			continue
+		}
+		if query != "" {
+			if !strings.Contains(strings.ToLower(item.DisplayLabel), query) &&
+				!strings.Contains(strings.ToLower(item.PhoneE164), query) {
+				continue
+			}
+		}
+		out = append(out, item)
+	}
+	return out, nil
 }
