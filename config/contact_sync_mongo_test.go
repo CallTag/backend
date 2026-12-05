@@ -119,6 +119,19 @@ func TestContactSyncMongoLifecycleAndUniqueIndex(t *testing.T) {
 		t.Fatalf("expected unsuppressed number with count 2 in HAS_CONTACT_TAGS filter, got %+v err=%v", hasPage, err)
 	}
 
+	// Summary & Export MongoDB harus menghitung metrik komunitas & ekspor anonim
+	qMongo, err := ListAdminCasesPage(ctx, AdminCaseFilter{Status: "ACTIVE", Limit: 25})
+	if err != nil {
+		t.Fatalf("ListAdminCasesPage mongo failed: %v", err)
+	}
+	if qMongo.Summary.TotalUsers != 2 || qMongo.Summary.ContactSyncUsers != 2 || qMongo.Summary.UniqueContactPhones != 1 || qMongo.Summary.ActiveVerifiedCount == 0 {
+		t.Fatalf("unexpected mongo community metrics: %+v", qMongo.Summary)
+	}
+	expMongo, err := ExportAdminDataset(ctx, "contact_tags_summary")
+	if err != nil || len(expMongo) != 1 || expMongo[0]["phone_e164"] != "+6281200001122" {
+		t.Fatalf("unexpected mongo contact_tags_summary export: %+v err=%v", expMongo, err)
+	}
+
 	// Hapus akun u1 via UU PDP -> dokumen contact_tags milik u1 langsung terhapus
 	if err := RequestAccountDeletion(ctx, u1.Hex(), 0); err != nil {
 		t.Fatalf("RequestAccountDeletion failed: %v", err)

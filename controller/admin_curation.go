@@ -325,6 +325,8 @@ func exportCSVHeaders(dataset string, rows []map[string]interface{}) []string {
 	switch dataset {
 	case "verified_numbers":
 		return []string{"display_label", "expires_at", "kind", "phone_e164", "source_url", "status", "verified_at"}
+	case "contact_tags_summary":
+		return []string{"phone_e164", "saver_count", "suppressed", "top_tag", "top_tags"}
 	case "phone_tags":
 		return []string{"phone_e164", "primary_category", "reputation_level", "risk_score", "total_reports", "unique_reporters", "updated_at"}
 	case "moderation_cases":

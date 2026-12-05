@@ -34,10 +34,14 @@ type AdminDecision struct {
 }
 
 type AdminCaseSummary struct {
-	QueueCount      int `json:"queue_count"`
-	OverdueDisputes int `json:"overdue_disputes"`
-	OverdueReports  int `json:"overdue_reports"`
-	Reports24h      int `json:"reports_24h"`
+	QueueCount          int `json:"queue_count"`
+	OverdueDisputes     int `json:"overdue_disputes"`
+	OverdueReports      int `json:"overdue_reports"`
+	Reports24h          int `json:"reports_24h"`
+	TotalUsers          int `json:"total_users"`
+	ContactSyncUsers    int `json:"contact_sync_users"`
+	UniqueContactPhones int `json:"unique_contact_phones"`
+	ActiveVerifiedCount int `json:"active_verified_count"`
 }
 type AdminCaseQueue struct {
 	Items         []ModerationCase    `json:"items"`

@@ -3,6 +3,7 @@ package config
 import (
 	"context"
 	"errors"
+	"fmt"
 	"regexp"
 	"sort"
 	"strings"
@@ -748,6 +749,84 @@ func ListAdminContactOnlyNumbers(ctx context.Context, query, normalized string, 
 			ReportCount:           0,
 			ContactTagCount:       cnt,
 			ContactTagsSuppressed: sup,
+		})
+	}
+	return out, nil
+}
+
+// exportContactTagsSummary membangun rekap tag kontak komunitas anonim per nomor (tanpa contributor_id atau PII pengguna).
+func exportContactTagsSummary(ctx context.Context) ([]map[string]interface{}, error) {
+	phoneSet := make(map[string]bool)
+	if MongoConnected && MongoDB != nil {
+		if vals, err := MongoDB.Collection(ColContactTags).Distinct(ctx, "phone_e164", bson.M{}); err != nil {
+			return nil, err
+		} else {
+			for _, v := range vals {
+				if p, ok := v.(string); ok && p != "" {
+					phoneSet[p] = true
+				}
+			}
+		}
+		if supVals, err := MongoDB.Collection(ColContactTagSuppressions).Distinct(ctx, "phone_e164", bson.M{}); err == nil {
+			for _, v := range supVals {
+				if p, ok := v.(string); ok && p != "" {
+					phoneSet[p] = true
+				}
+			}
+		}
+	} else {
+		if IsProdEnv() {
+			return nil, errors.New("MongoDB required")
+		}
+		memMu.RLock()
+		for _, userMap := range memContactTags {
+			for phone := range userMap {
+				if phone != "" {
+					phoneSet[phone] = true
+				}
+			}
+		}
+		for phone := range memContactSuppressions {
+			if phone != "" {
+				phoneSet[phone] = true
+			}
+		}
+		memMu.RUnlock()
+	}
+
+	phones := make([]string, 0, len(phoneSet))
+	for p := range phoneSet {
+		phones = append(phones, p)
+	}
+	sort.Strings(phones)
+	if len(phones) > 10000 {
+		phones = phones[:10000]
+	}
+
+	out := make([]map[string]interface{}, 0, len(phones))
+	for _, phone := range phones {
+		tags, cnt, sup, err := AggregateContactTags(ctx, phone, 1)
+		if err != nil {
+			return nil, err
+		}
+		topTag := ""
+		var topList []string
+		if !sup && len(tags) > 0 {
+			topTag = tags[0].Tag
+			limit := min(5, len(tags))
+			for _, t := range tags[:limit] {
+				topList = append(topList, fmt.Sprintf("%s (%d)", t.Tag, t.Count))
+			}
+		}
+		if sup {
+			cnt = 0
+		}
+		out = append(out, map[string]interface{}{
+			"phone_e164":  phone,
+			"saver_count": cnt,
+			"suppressed":  sup,
+			"top_tag":     topTag,
+			"top_tags":    strings.Join(topList, "; "),
 		})
 	}
 	return out, nil

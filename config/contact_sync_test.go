@@ -120,6 +120,22 @@ func TestContactSyncDeduplicationPruningAndSuppressionMemory(t *testing.T) {
 		t.Fatalf("expected unsuppressed number to expose tags again, got sup=%v contributors=%d tags=%+v err=%v", supFlagAfter, contributorsUnsup, tagsAfterUnsup, err)
 	}
 
+	// 3c. Admin summary metrics dan export contact_tags_summary bebas PII
+	qMetrics, err := ListAdminCasesPage(ctx, AdminCaseFilter{Status: "ACTIVE", Limit: 25})
+	if err != nil {
+		t.Fatalf("ListAdminCasesPage failed: %v", err)
+	}
+	if qMetrics.Summary.TotalUsers != 3 || qMetrics.Summary.ContactSyncUsers != 3 || qMetrics.Summary.UniqueContactPhones != 1 {
+		t.Fatalf("unexpected admin community summary metrics: %+v", qMetrics.Summary)
+	}
+	exported, err := ExportAdminDataset(ctx, "contact_tags_summary")
+	if err != nil || len(exported) != 1 || exported[0]["phone_e164"] != "+6281234567890" {
+		t.Fatalf("unexpected contact_tags_summary export: %+v err=%v", exported, err)
+	}
+	if _, leaksContributor := exported[0]["contributor_id"]; leaksContributor {
+		t.Fatalf("export leaked contributor_id: %+v", exported[0])
+	}
+
 	// 4. DeleteUserContacts & RequestAccountDeletion menghapus kontribusi user
 	deleted, err := DeleteUserContacts(ctx, u2.Hex())
 	if err != nil || deleted != 1 {

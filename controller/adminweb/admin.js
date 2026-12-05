@@ -149,7 +149,11 @@ async function loadCases(offset = caseOffset, filters = caseFilters) {
     ['queue_count', 'Kasus aktif'],
     ['overdue_disputes', 'Sanggahan lewat 7 hari', 'DISPUTE'],
     ['overdue_reports', 'Laporan lewat 3 hari', 'REPORT_REVIEW'],
-    ['reports_24h', 'Laporan 24 jam']
+    ['reports_24h', 'Laporan 24 jam'],
+    ['total_users', 'Pengguna terdaftar'],
+    ['contact_sync_users', 'Aktif sinkron kontak'],
+    ['unique_contact_phones', 'Nomor bertag kontak'],
+    ['active_verified_count', 'Nomor resmi & kampus']
   ];
   $('#metrics').replaceChildren(...metrics.map(([key, label, type]) => {
     const card = node(type ? 'button' : 'div', undefined, type ? 'metric quiet' : 'metric');

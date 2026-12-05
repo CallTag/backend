@@ -162,6 +162,7 @@ func ListAdminCasesPage(ctx context.Context, filter AdminCaseFilter) (model.Admi
 	for i := range out.RecentReports {
 		out.RecentReports[i].ReviewCaseID = reviewCases[out.RecentReports[i].ID]
 	}
+	populateCommunityMetrics(ctx, &out.Summary, now)
 	query := strings.ToLower(strings.TrimSpace(filter.Query))
 	normalized := normalizeAdminPhoneSearch(query)
 	matches := all[:0]
@@ -213,6 +214,73 @@ func ListAdminCasesPage(ctx context.Context, filter AdminCaseFilter) (model.Admi
 	end := out.Offset + min(out.Limit, out.Total-out.Offset)
 	out.Items = matches[out.Offset:end]
 	return out, nil
+}
+
+func populateCommunityMetrics(ctx context.Context, summary *model.AdminCaseSummary, now time.Time) {
+	if MongoConnected && MongoDB != nil {
+		if n, err := MongoDB.Collection(ColUsers).CountDocuments(ctx, bson.M{"status": bson.M{"$ne": "DELETED"}}); err == nil {
+			summary.TotalUsers = int(n)
+		}
+		if n, err := MongoDB.Collection(ColUsers).CountDocuments(ctx, bson.M{"status": bson.M{"$ne": "DELETED"}, "contact_sync_enabled": true}); err == nil {
+			summary.ContactSyncUsers = int(n)
+		}
+		if vals, err := MongoDB.Collection(ColContactTags).Distinct(ctx, "phone_e164", bson.M{"hidden_by_moderation": bson.M{"$ne": true}}); err == nil {
+			supSet := map[string]bool{}
+			if supVals, serr := MongoDB.Collection(ColContactTagSuppressions).Distinct(ctx, "phone_e164", bson.M{}); serr == nil {
+				for _, sv := range supVals {
+					if s, ok := sv.(string); ok {
+						supSet[s] = true
+					}
+				}
+			}
+			count := 0
+			for _, v := range vals {
+				if p, ok := v.(string); ok && p != "" && !supSet[p] {
+					count++
+				}
+			}
+			summary.UniqueContactPhones = count
+		}
+		if n, err := MongoDB.Collection(ColVerifiedNumbers).CountDocuments(ctx, bson.M{"status": "ACTIVE", "expires_at": bson.M{"$gt": now}}); err == nil {
+			summary.ActiveVerifiedCount = int(n)
+		}
+		return
+	}
+
+	memMu.RLock()
+	defer memMu.RUnlock()
+	seenUsers := make(map[string]bool)
+	for key, u := range memUsers {
+		uid := u.ID.Hex()
+		if u.ID.IsZero() {
+			uid = key
+		}
+		if seenUsers[uid] || u.Status == "DELETED" {
+			continue
+		}
+		seenUsers[uid] = true
+		summary.TotalUsers++
+		if u.ContactSyncEnabled {
+			summary.ContactSyncUsers++
+		}
+	}
+	uniquePhones := make(map[string]bool)
+	for _, userMap := range memContactTags {
+		for phone, doc := range userMap {
+			if doc.HiddenByModeration {
+				continue
+			}
+			if _, sup := memContactSuppressions[phone]; !sup {
+				uniquePhones[phone] = true
+			}
+		}
+	}
+	summary.UniqueContactPhones = len(uniquePhones)
+	for _, v := range memVerifiedNumbers {
+		if isVerifiedActive(v, now) {
+			summary.ActiveVerifiedCount++
+		}
+	}
 }
 
 func DecideAdminCase(ctx context.Context, id string, version int, action, reason, actor string) (*model.ModerationCase, error) {

@@ -406,6 +406,8 @@ func ExportAdminDataset(ctx context.Context, dataset string) ([]map[string]inter
 			out = append(out, v)
 		}
 		return out, nil
+	case "contact_tags_summary":
+		return exportContactTagsSummary(ctx)
 	case "phone_tags", "moderation_cases":
 	default:
 		return nil, errors.New("unsupported export dataset")

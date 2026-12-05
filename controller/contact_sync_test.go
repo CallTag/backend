@@ -213,6 +213,10 @@ func TestContactSyncEndpointsAuthValidationAndLookupMerge(t *testing.T) {
 	if badDirRec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 on invalid contact_filter, got %d %s", badDirRec.Code, badDirRec.Body.String())
 	}
+	expRec := staffReq(http.MethodGet, "/api/v1/admin/export?dataset=contact_tags_summary&format=csv", nil, adminCookie, "")
+	if expRec.Code != http.StatusOK || !strings.Contains(expRec.Body.String(), "phone_e164,saver_count,suppressed,top_tag,top_tags") || !strings.Contains(expRec.Body.String(), "+6281288887777") {
+		t.Fatalf("expected CSV contact_tags_summary export, got %d %s", expRec.Code, expRec.Body.String())
+	}
 
 	// 10. Status & DELETE /api/v1/contacts/sync + verify user sync reset
 	stReq := httptest.NewRequest(http.MethodGet, "/api/v1/contacts/sync/status", nil)
