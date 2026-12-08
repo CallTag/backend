@@ -20,7 +20,7 @@ func TestFeedbackValidationSanitizationAndSummary(t *testing.T) {
 		{Category: "EVALUATION", Rating: 6, Comment: "Aplikasi bagus sekali"},
 		{Category: "EVALUATION", Rating: 4, EaseOfUseScore: 9, Comment: "Aplikasi bagus sekali"},
 		{Category: "EVALUATION", Rating: 4, FavoriteFeatures: []string{"INVALID_FEAT"}, Comment: "Aplikasi bagus sekali"},
-		{Category: "EVALUATION", Rating: 4, Comment: "hai"},
+		{Category: "EVALUATION", Rating: 4, Comment: strings.Repeat("a", 1501)},
 	}
 	for i, tc := range invalidCases {
 		if _, err := CreateUserFeedback(ctx, tc, "user:1", "Tester"); !errors.Is(err, ErrInvalidFeedback) {
@@ -117,6 +117,26 @@ func TestFeedbackValidationSanitizationAndSummary(t *testing.T) {
 		if !strings.Contains(md, want) {
 			t.Fatalf("markdown report missing %q:\n%s", want, md)
 		}
+	}
+
+	// 6. Komentar esai bersifat opsional (tetap diterima bila kosong) dan terformat rapi di Markdown
+	f3, err := CreateUserFeedback(ctx, model.FeedbackRequest{
+		Category:         "EVALUATION",
+		Rating:           5,
+		FavoriteFeatures: []string{"CALLER_ID"},
+	}, "user:u3", "Dewi")
+	if err != nil {
+		t.Fatalf("expected optional comment feedback to succeed, got %v", err)
+	}
+	if f3.Comment != "" {
+		t.Fatalf("expected empty comment stored as empty string, got %q", f3.Comment)
+	}
+	md2, err := BuildFeedbackMarkdownReport(ctx, FeedbackAdminFilter{})
+	if err != nil {
+		t.Fatalf("BuildFeedbackMarkdownReport after optional comment failed: %v", err)
+	}
+	if !strings.Contains(md2, "_Tidak ada komentar tambahan (hanya penilaian terstruktur)._") {
+		t.Fatalf("markdown report missing optional comment placeholder:\n%s", md2)
 	}
 }
 

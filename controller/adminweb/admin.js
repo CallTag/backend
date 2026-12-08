@@ -1275,7 +1275,11 @@ async function loadFeedback(offset = state.feedbackOffset) {
     if (subs.length) colScore.append(node('small', subs.join(' · '), 'muted'));
 
     const colBody = node('td');
-    colBody.append(node('p', item.comment, 'feedback-quote'));
+    if ((item.comment || '').trim()) {
+      colBody.append(node('p', item.comment, 'feedback-quote'));
+    } else {
+      colBody.append(node('p', '(Tanpa komentar esai)', 'muted'));
+    }
     if (Array.isArray(item.favorite_features) && item.favorite_features.length) {
       const pills = node('div', undefined, 'feedback-pills');
       for (const feat of item.favorite_features) {

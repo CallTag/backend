@@ -59,8 +59,15 @@ func TestFeedbackSubmissionRateLimitAndAdminWorkflow(t *testing.T) {
 		t.Fatalf("expected 201 for guest feedback, got %d (%s)", recGuest.Code, recGuest.Body.String())
 	}
 
-	// 3. Rate limit user login maksimal 5 masukan per 24 jam
-	for i := 0; i < 4; i++ {
+	// 3. Rate limit user login maksimal 5 masukan per 24 jam (termasuk pengajuan tanpa komentar esai)
+	noCommentReq := httptest.NewRequest(http.MethodPost, "/api/v1/feedback", strings.NewReader(`{"category":"UI_UX","rating":5}`))
+	noCommentReq.Header.Set("Authorization", authHeader)
+	noCommentRec := httptest.NewRecorder()
+	SubmitFeedback(noCommentRec, noCommentReq)
+	if noCommentRec.Code != http.StatusCreated {
+		t.Fatalf("optional comment submission should succeed with 201, got %d (%s)", noCommentRec.Code, noCommentRec.Body.String())
+	}
+	for i := 0; i < 3; i++ {
 		r := httptest.NewRequest(http.MethodPost, "/api/v1/feedback", strings.NewReader(`{"category":"UI_UX","rating":5,"comment":"Masukan tambahan ke-`+string(rune('1'+i))+` untuk pengujian batas."}`))
 		r.Header.Set("Authorization", authHeader)
 		rec := httptest.NewRecorder()

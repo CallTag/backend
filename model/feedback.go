@@ -29,7 +29,7 @@ type FeedbackRequest struct {
 	TagUsefulnessScore   int      `json:"tag_usefulness_score,omitempty"`
 	GuardUsefulnessScore int      `json:"guard_usefulness_score,omitempty"`
 	FavoriteFeatures     []string `json:"favorite_features,omitempty"`
-	Comment              string   `json:"comment"`
+	Comment              string   `json:"comment,omitempty"`
 	IsAnonymous          bool     `json:"is_anonymous,omitempty"`
 	AppVersion           string   `json:"app_version,omitempty"`
 	DeviceModel          string   `json:"device_model,omitempty"`
@@ -49,7 +49,7 @@ type UserFeedback struct {
 	TagUsefulnessScore   int                `bson:"tag_usefulness_score,omitempty" json:"tag_usefulness_score,omitempty"`
 	GuardUsefulnessScore int                `bson:"guard_usefulness_score,omitempty" json:"guard_usefulness_score,omitempty"`
 	FavoriteFeatures     []string           `bson:"favorite_features,omitempty" json:"favorite_features,omitempty"`
-	Comment              string             `bson:"comment" json:"comment"`
+	Comment              string             `bson:"comment,omitempty" json:"comment"`
 	AppVersion           string             `bson:"app_version,omitempty" json:"app_version,omitempty"`
 	DeviceModel          string             `bson:"device_model,omitempty" json:"device_model,omitempty"`
 	AndroidVersion       string             `bson:"android_version,omitempty" json:"android_version,omitempty"`

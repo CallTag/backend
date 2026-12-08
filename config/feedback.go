@@ -155,10 +155,13 @@ func ValidateAndNormalizeFeedbackInput(req model.FeedbackRequest) (model.Feedbac
 	}
 	req.FavoriteFeatures = cleanFeatures
 
-	cleanComment := helper.SanitizeCommentPII(strings.TrimSpace(req.Comment))
-	commentLen := utf8.RuneCountInString(cleanComment)
-	if commentLen < 5 || commentLen > 1500 {
-		return model.FeedbackRequest{}, fmt.Errorf("%w: komentar feedback harus 5 sampai 1500 karakter", ErrInvalidFeedback)
+	trimmedComment := strings.TrimSpace(req.Comment)
+	cleanComment := ""
+	if trimmedComment != "" {
+		cleanComment = helper.SanitizeCommentPII(trimmedComment)
+	}
+	if utf8.RuneCountInString(cleanComment) > 1500 {
+		return model.FeedbackRequest{}, fmt.Errorf("%w: komentar feedback maksimal 1500 karakter", ErrInvalidFeedback)
 	}
 	req.Comment = cleanComment
 	req.AppVersion = truncateRunes(req.AppVersion, 64)
@@ -676,7 +679,11 @@ func BuildFeedbackMarkdownReport(ctx context.Context, filter FeedbackAdminFilter
 				fmt.Fprintf(&b, "- **Lingkungan Perangkat:** CallTag %s | %s | Android %s\n",
 					mdEscapeInline(item.AppVersion), mdEscapeInline(item.DeviceModel), mdEscapeInline(item.AndroidVersion))
 			}
-			fmt.Fprintf(&b, "\n> %s\n\n", strings.ReplaceAll(strings.TrimSpace(item.Comment), "\n", "\n> "))
+			if strings.TrimSpace(item.Comment) == "" {
+				b.WriteString("\n_Tidak ada komentar tambahan (hanya penilaian terstruktur)._\n\n")
+			} else {
+				fmt.Fprintf(&b, "\n> %s\n\n", strings.ReplaceAll(strings.TrimSpace(item.Comment), "\n", "\n> "))
+			}
 			if strings.TrimSpace(item.AdminNote) != "" {
 				fmt.Fprintf(&b, "- **Catatan Tindak Lanjut (%s):** %s\n\n", mdEscapeInline(item.ReviewedBy), mdEscapeInline(item.AdminNote))
 			}
