@@ -97,6 +97,9 @@ func URL(w http.ResponseWriter, r *http.Request) {
 	case path == "/api/v1/stats/public":
 		controller.GetPublicStats(w, r)
 
+	case path == "/api/v1/feedback":
+		controller.SubmitFeedback(w, r)
+
 	default:
 		helper.WriteError(w, http.StatusNotFound, "Endpoint tidak ditemukan: "+helper.MaskPhoneInPath(path))
 	}

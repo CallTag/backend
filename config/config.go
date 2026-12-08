@@ -19,6 +19,7 @@ const (
 	ColRefreshTokens          = "refresh_tokens"
 	ColContactTags            = "contact_tags"
 	ColContactTagSuppressions = "contact_tag_suppressions"
+	ColUserFeedback           = "user_feedback"
 )
 
 // GetContactTagMinSavers mengembalikan ambang minimal penyimpan unik agar tag kontak ditampilkan (bawaan 1).

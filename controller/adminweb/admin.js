@@ -3,7 +3,7 @@ const $ = (selector) => document.querySelector(selector);
 const casePageSize = 25;
 let caseOffset = 0;
 let caseFilters = 'status=ACTIVE';
-const state = { id: '', csrf: '', role: '', selectedCase: null, caseDetailRequest: 0, caseRequests: 0, records: [], curationKind: '', editingRecord: null, curationRequest: 0, numberOffset: 0, numberQuery: '', numberRequests: 0, numberDetailRequests: 0, staffRequests: 0, evidenceUrls: [] };
+const state = { id: '', csrf: '', role: '', selectedCase: null, caseDetailRequest: 0, caseRequests: 0, records: [], curationKind: '', editingRecord: null, curationRequest: 0, numberOffset: 0, numberQuery: '', numberRequests: 0, numberDetailRequests: 0, staffRequests: 0, feedbackRequests: 0, feedbackOffset: 0, feedbackPageSize: 25, evidenceUrls: [] };
 let statusTimer = null;
 function revokeEvidenceUrls() {
   for (const url of state.evidenceUrls) URL.revokeObjectURL(url);
@@ -83,6 +83,14 @@ function setSession(session) {
     $('#curation-search').value = '';
     $('#password-form').reset();
     $('#create-staff-form').reset();
+    $('#feedback-filter-form').reset();
+    $('#feedback-metrics').replaceChildren();
+    $('#feedback-breakdown').replaceChildren();
+    $('#feedback-rows').replaceChildren();
+    $('#feedback-count').textContent = '';
+    $('#feedback-pagination').hidden = true;
+    state.feedbackRequests++;
+    state.feedbackOffset = 0;
     if ($('#evidence-lightbox').open) $('#evidence-lightbox').close();
   }
   if (!session) { state.caseDetailRequest++; state.selectedCase = null; state.records = []; state.curationKind = ''; state.curationRequest++; closeEditor(); $('#case-detail').hidden = true; $('#case-rows').replaceChildren(); $('#audit-rows').replaceChildren(); $('#curation-list').replaceChildren(); $('#number-result').replaceChildren(); $('#number-result').hidden = true; $('#number-rows').replaceChildren(); state.numberRequests++; state.numberDetailRequests++; state.staffRequests++; tab('cases'); }
@@ -95,10 +103,10 @@ $('#login-form').addEventListener('submit', event => { event.preventDefault(); c
 $('#logout').addEventListener('click', event => action(event.currentTarget, async () => { await api('/logout', { method: 'POST', body: '{}' }); setSession(null); status('Sesi staf ditutup.'); }));
 $('#refresh').addEventListener('click', event => {
   const current = document.querySelector('[data-tab][aria-current="page"]').dataset.tab;
-  const load = { cases: loadCases, numbers: loadNumbers, curation: loadCuration, audit: loadAudit, staff: loadStaff };
+  const load = { cases: loadCases, numbers: loadNumbers, feedback: loadFeedback, curation: loadCuration, audit: loadAudit, staff: loadStaff };
   action(event.currentTarget, () => load[current]());
 });
-document.querySelectorAll('[data-tab]').forEach(button => button.addEventListener('click', () => action(button, async () => { tab(button.dataset.tab); if (button.dataset.tab === 'cases') await loadCases(); if (button.dataset.tab === 'numbers') await loadNumbers(); if (button.dataset.tab === 'audit') await loadAudit(); if (button.dataset.tab === 'curation') await loadCuration(); if (button.dataset.tab === 'staff') await loadStaff(); })));
+document.querySelectorAll('[data-tab]').forEach(button => button.addEventListener('click', () => action(button, async () => { tab(button.dataset.tab); if (button.dataset.tab === 'cases') await loadCases(); if (button.dataset.tab === 'numbers') await loadNumbers(); if (button.dataset.tab === 'feedback') await loadFeedback(); if (button.dataset.tab === 'audit') await loadAudit(); if (button.dataset.tab === 'curation') await loadCuration(); if (button.dataset.tab === 'staff') await loadStaff(); })));
 const caseFilterForm = $('#filter-form');
 function applyCaseFilters() {
   return loadCases(0, new URLSearchParams(new FormData(caseFilterForm)).toString());
@@ -979,7 +987,9 @@ const caseAuditActions = {
   STAFF_RESET_TOTP: 'Reset TOTP staf',
   STAFF_PASSWORD_CHANGE: 'Ganti kata sandi staf',
   STAFF_LOGIN: 'Masuk panel staf',
-  STAFF_LOGOUT: 'Keluar panel staf'
+  STAFF_LOGOUT: 'Keluar panel staf',
+  FEEDBACK_UPDATE: 'Tindak lanjut feedback pengguna',
+  FEEDBACK_REPORT_EXPORT: 'Unduh laporan Markdown feedback'
 };
 const verificationSources = { REPORT_EVIDENCE: 'Bukti dari laporan', INDEPENDENT_SOURCE: 'Sumber independen', STAFF_VERIFICATION: 'Pemeriksaan langsung oleh staf' };
 function appendVerificationDetails(target, entry) {
@@ -1153,4 +1163,217 @@ $('#password-form').addEventListener('submit', event => {
     status('Kata sandi Anda berhasil diperbarui.');
   });
 });
+
+const feedbackCategoryLabels = {
+  EVALUATION: 'Evaluasi Umum',
+  FEATURE_REQUEST: 'Permintaan Fitur',
+  UI_UX: 'Masukan UI/UX',
+  BUG_REPORT: 'Laporan Bug'
+};
+const feedbackStatusLabels = {
+  NEW: 'Baru',
+  REVIEWED: 'Sudah Ditinjau',
+  FOLLOWED_UP: 'Ditindaklanjuti'
+};
+const feedbackFeatureLabels = {
+  CONTACT_TAGS: 'Tag Kontak Komunitas',
+  ANTI_UNSAVED_CALL: 'Anti Nomor Asing',
+  FOCUS_MODE: 'Mode Fokus',
+  PASTE_CHECK: 'Cek Clipboard',
+  EMERGENCY_CAMPUS: 'Darurat & Kampus',
+  CALLER_ID: 'Overlay Caller ID'
+};
+
+function feedbackFilterParams() {
+  const params = new URLSearchParams();
+  const raw = Object.fromEntries(new FormData($('#feedback-filter-form')));
+  if ((raw.category || '').trim()) params.set('category', raw.category.trim());
+  if ((raw.status || '').trim()) params.set('status', raw.status.trim());
+  if ((raw.rating || '').trim()) params.set('rating', raw.rating.trim());
+  if ((raw.q || '').trim()) params.set('q', raw.q.trim());
+  return params;
+}
+
+function renderFeedbackSummary(summary) {
+  const s = summary || {};
+  const metrics = [
+    [String(s.total_count ?? 0), 'Total Masukan'],
+    [s.total_count ? `${Number(s.average_rating || 0).toFixed(2)} ★` : '—', 'Rata-rata Kepuasan'],
+    [s.total_count ? `${Number(s.avg_ease_of_use || 0).toFixed(2)} / ${Number(s.avg_tag_usefulness || 0).toFixed(2)}` : '—', 'Skor Mudah / Tag Kontak'],
+    [`${s.new_count ?? 0} / ${s.followed_up_count ?? 0}`, 'Baru / Ditindaklanjuti']
+  ].map(([value, label]) => {
+    const box = node('div', undefined, 'metric');
+    box.append(node('strong', value), node('span', label));
+    return box;
+  });
+  $('#feedback-metrics').replaceChildren(...metrics);
+
+  const distBox = node('div', undefined, 'feedback-box');
+  distBox.append(node('h3', 'Distribusi Rating & Kategori'));
+  const distList = node('div', undefined, 'feedback-pills');
+  for (let star = 5; star >= 1; star--) {
+    const cnt = s.rating_distribution?.[String(star)] ?? 0;
+    distList.append(node('span', `${star}★: ${cnt}`, 'feedback-pill'));
+  }
+  const catList = node('div', undefined, 'feedback-pills');
+  for (const [code, label] of Object.entries(feedbackCategoryLabels)) {
+    const cnt = s.category_counts?.[code] ?? 0;
+    catList.append(node('span', `${label}: ${cnt}`, 'feedback-pill'));
+  }
+  distBox.append(distList, catList);
+
+  const featBox = node('div', undefined, 'feedback-box');
+  featBox.append(node('h3', 'Fitur Favorit & Skor Pelindung Panggilan'));
+  featBox.append(node('p', `Rata-rata Skor Pelindung Panggilan (Guard): ${s.total_count ? Number(s.avg_guard_usefulness || 0).toFixed(2) + ' / 5.00' : '—'}`, 'muted'));
+  const featList = node('div', undefined, 'feedback-pills');
+  const topFeatures = Array.isArray(s.top_features) ? s.top_features : [];
+  if (!topFeatures.length) {
+    featList.append(node('span', 'Belum ada fitur favorit dipilih', 'muted'));
+  } else {
+    for (const f of topFeatures) {
+      featList.append(node('span', `${feedbackFeatureLabels[f.feature] || f.feature} (${f.count})`, 'feedback-pill'));
+    }
+  }
+  featBox.append(featList);
+  $('#feedback-breakdown').replaceChildren(distBox, featBox);
+}
+
+async function loadFeedback(offset = state.feedbackOffset) {
+  const request = ++state.feedbackRequests;
+  state.feedbackOffset = Math.max(0, offset);
+  const params = feedbackFilterParams();
+  params.set('limit', String(state.feedbackPageSize));
+  params.set('offset', String(state.feedbackOffset));
+
+  const res = await api('/feedback?' + params);
+  if (request !== state.feedbackRequests) return;
+
+  renderFeedbackSummary(res.summary);
+  const rows = Array.isArray(res.items) ? res.items : [];
+  const total = Number(res.total || 0);
+  $('#feedback-count').textContent = total
+    ? `Menampilkan ${state.feedbackOffset + 1}–${Math.min(state.feedbackOffset + rows.length, total)} dari ${total} masukan.`
+    : 'Belum ada masukan pengguna yang cocok dengan filter ini.';
+
+  const tableRows = rows.map(item => {
+    const tr = node('tr');
+    const colId = node('td');
+    colId.append(node('div', item.feedback_id), node('small', date(item.created_at), 'muted'));
+
+    const colAuthor = node('td');
+    colAuthor.append(node('div', item.author_label || 'Pengguna Tamu'));
+    const env = [item.app_version ? `v${item.app_version}` : '', item.device_model || '', item.android_version ? `Android ${item.android_version}` : ''].filter(Boolean).join(' · ');
+    if (env) colAuthor.append(node('small', env, 'muted'));
+
+    const colScore = node('td');
+    colScore.append(node('div', `${feedbackCategoryLabels[item.category] || item.category}`));
+    colScore.append(node('strong', `${item.rating}/5 ★`));
+    const subs = [];
+    if (item.ease_of_use_score) subs.push(`Mudah ${item.ease_of_use_score}`);
+    if (item.tag_usefulness_score) subs.push(`Tag ${item.tag_usefulness_score}`);
+    if (item.guard_usefulness_score) subs.push(`Guard ${item.guard_usefulness_score}`);
+    if (subs.length) colScore.append(node('small', subs.join(' · '), 'muted'));
+
+    const colBody = node('td');
+    colBody.append(node('p', item.comment, 'feedback-quote'));
+    if (Array.isArray(item.favorite_features) && item.favorite_features.length) {
+      const pills = node('div', undefined, 'feedback-pills');
+      for (const feat of item.favorite_features) {
+        pills.append(node('span', feedbackFeatureLabels[feat] || feat, 'feedback-pill'));
+      }
+      colBody.append(pills);
+    }
+
+    const colStatus = node('td');
+    const form = node('form', undefined, 'feedback-triage');
+    const select = node('select');
+    select.name = 'status';
+    for (const [val, label] of Object.entries(feedbackStatusLabels)) {
+      const opt = node('option', label);
+      opt.value = val;
+      if (item.status === val) opt.selected = true;
+      select.append(opt);
+    }
+    const note = node('textarea');
+    note.name = 'admin_note';
+    note.rows = 2;
+    note.placeholder = 'Catatan tindak lanjut (opsional)';
+    note.value = item.admin_note || '';
+    const saveBtn = node('button', 'Simpan status', 'quiet');
+    saveBtn.type = 'submit';
+    form.append(select, note, saveBtn);
+    if (item.reviewed_by) {
+      form.append(node('small', `Ditinjau @${item.reviewed_by} · ${date(item.reviewed_at)}`, 'muted'));
+    }
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      action(saveBtn, async () => {
+        await api('/feedback/' + encodeURIComponent(item.feedback_id), {
+          method: 'PATCH',
+          body: JSON.stringify({ status: select.value, admin_note: note.value })
+        });
+        status(`Status feedback ${item.feedback_id} diperbarui.`);
+        await loadFeedback(state.feedbackOffset);
+      });
+    });
+    colStatus.append(form);
+
+    tr.append(colId, colAuthor, colScore, colBody, colStatus);
+    return tr;
+  });
+
+  if (!tableRows.length) {
+    const emptyRow = node('tr');
+    const cell = node('td', 'Belum ada feedback pengguna.');
+    cell.colSpan = 5;
+    emptyRow.append(cell);
+    tableRows.push(emptyRow);
+  }
+  $('#feedback-rows').replaceChildren(...tableRows);
+
+  const hasPages = total > state.feedbackPageSize;
+  $('#feedback-pagination').hidden = !hasPages;
+  $('#feedback-prev').disabled = state.feedbackOffset === 0;
+  $('#feedback-next').disabled = state.feedbackOffset + rows.length >= total;
+  $('#feedback-page').textContent = hasPages ? `Halaman ${Math.floor(state.feedbackOffset / state.feedbackPageSize) + 1}` : '';
+}
+
+async function downloadFeedbackFile(endpoint, filename) {
+  const response = await fetch(endpoint, { credentials: 'same-origin', cache: 'no-store' });
+  if (!response.ok) {
+    if (response.status === 403) await restoreSession(false);
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.message || 'Gagal mengunduh file laporan feedback.');
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = node('a');
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+$('#feedback-filter-form').addEventListener('submit', event => {
+  event.preventDefault();
+  action(event.currentTarget.querySelector('button[type="submit"]'), () => loadFeedback(0));
+});
+$('#feedback-prev').addEventListener('click', event => action(event.currentTarget, () => loadFeedback(Math.max(0, state.feedbackOffset - state.feedbackPageSize))));
+$('#feedback-next').addEventListener('click', event => action(event.currentTarget, () => loadFeedback(state.feedbackOffset + state.feedbackPageSize)));
+$('#feedback-download-md').addEventListener('click', event => action(event.currentTarget, async () => {
+  const params = feedbackFilterParams();
+  const qs = params.toString();
+  await downloadFeedbackFile('/api/v1/admin/feedback/report' + (qs ? '?' + qs : ''), 'calltag-feedback-report.md');
+  status('Laporan Markdown (.md) berhasil diunduh.');
+}));
+$('#feedback-download-csv').addEventListener('click', event => action(event.currentTarget, async () => {
+  await downloadFeedbackFile('/api/v1/admin/export?dataset=user_feedback&format=csv', 'calltag-user_feedback.csv');
+  status('File CSV feedback berhasil diunduh.');
+}));
+$('#feedback-download-json').addEventListener('click', event => action(event.currentTarget, async () => {
+  await downloadFeedbackFile('/api/v1/admin/export?dataset=user_feedback&format=json', 'calltag-user_feedback.json');
+  status('File JSON feedback berhasil diunduh.');
+}));
 restoreSession();

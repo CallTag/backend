@@ -69,7 +69,7 @@ func AdminRoute(out http.ResponseWriter, r *http.Request) {
 			}
 		} else {
 			switch path {
-			case "/admin", "/admin/", "/admin/login", "/admin/reports", "/admin/disputes", "/admin/numbers", "/admin/verified", "/admin/emergency", "/admin/channels", "/admin/audit", "/admin/staff":
+			case "/admin", "/admin/", "/admin/login", "/admin/reports", "/admin/disputes", "/admin/numbers", "/admin/verified", "/admin/emergency", "/admin/channels", "/admin/feedback", "/admin/audit", "/admin/staff":
 			default:
 				http.NotFound(w, r)
 				return
@@ -115,6 +115,8 @@ func AdminRoute(out http.ResponseWriter, r *http.Request) {
 		AdminExport(w, r)
 	case path == "/api/v1/admin/audit":
 		adminAudit(w, r)
+	case path == "/api/v1/admin/feedback" || strings.HasPrefix(path, "/api/v1/admin/feedback/"):
+		AdminFeedback(w, r)
 	case strings.HasPrefix(path, "/api/v1/admin/verified") || strings.HasPrefix(path, "/api/v1/admin/emergency") || strings.HasPrefix(path, "/api/v1/admin/channels") || strings.HasPrefix(path, "/api/v1/admin/official-channels"):
 		AdminCuration(w, r)
 	default:

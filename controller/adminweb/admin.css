@@ -96,3 +96,14 @@ summary { cursor: pointer; font-weight: 650; }
   .metrics { grid-template-columns: repeat(2, 1fr); }
   .curation-fields { grid-template-columns: 1fr; }
 }
+.feedback-breakdown { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.feedback-box { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+.feedback-box h3 { margin: 0 0 10px; font-size: 14px; }
+.feedback-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.feedback-pill { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--brand-bg); color: var(--brand); font-size: 12px; font-weight: 600; }
+.feedback-quote { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.feedback-triage { display: grid; gap: 8px; min-width: 210px; }
+.feedback-triage select, .feedback-triage textarea { min-height: 36px; padding: 6px 8px; font-size: 12px; }
+@media (max-width: 760px) {
+  .feedback-breakdown { grid-template-columns: 1fr; }
+}

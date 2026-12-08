@@ -13,7 +13,7 @@
 </section>
 <div id="workspace" hidden>
 <div class="intro"><div><h1>Panel moderasi</h1></div><button id="refresh" class="quiet">Perbarui data</button></div>
-<nav aria-label="Bagian panel"><button data-tab="cases" aria-current="page">Antrean</button><button data-tab="numbers">Reputasi Nomor</button><button data-tab="curation" data-admin>Direktori Publik</button><button data-tab="audit" data-admin>Audit & ekspor</button><button data-tab="staff">Keamanan & Staf</button></nav>
+<nav aria-label="Bagian panel"><button data-tab="cases" aria-current="page">Antrean</button><button data-tab="numbers">Reputasi Nomor</button><button data-tab="feedback">Feedback</button><button data-tab="curation" data-admin>Direktori Publik</button><button data-tab="audit" data-admin>Audit & ekspor</button><button data-tab="staff">Keamanan & Staf</button></nav>
 <section id="tab-cases" class="panel">
 <div class="section-title"><h2>Antrean kasus</h2><p>Target tinjauan: sanggahan 7 hari, laporan 3 hari.</p></div>
 <div id="metrics" class="metrics" aria-live="polite"></div>
@@ -65,6 +65,27 @@
 <div class="actions" id="number-pagination" hidden><button type="button" id="number-prev" class="quiet">Sebelumnya</button><button type="button" id="number-next" class="quiet">Berikutnya</button></div>
 <div id="number-result" class="number-detail" hidden></div>
 </section>
+<section id="tab-feedback" class="panel" hidden>
+<h2>Feedback &amp; Evaluasi Pengguna</h2>
+<p class="muted">Rekap evaluasi kuantitatif (rating &amp; skor usability) dan esai dari pengguna aplikasi seluler. Unduh format Markdown untuk laporan dokumentasi atau CSV/JSON untuk olah data.</p>
+<div id="feedback-metrics" class="metrics" aria-live="polite"></div>
+<div id="feedback-breakdown" class="feedback-breakdown"></div>
+<div class="actions">
+<button type="button" id="feedback-download-md">Unduh Laporan (.md)</button>
+<button type="button" id="feedback-download-csv" class="quiet" data-admin>Unduh CSV (.csv)</button>
+<button type="button" id="feedback-download-json" class="quiet" data-admin>Unduh JSON (.json)</button>
+</div>
+<form id="feedback-filter-form" class="filters">
+<label>Kategori<select name="category"><option value="">Semua kategori</option><option value="EVALUATION">Evaluasi Umum</option><option value="FEATURE_REQUEST">Permintaan Fitur</option><option value="UI_UX">Masukan UI/UX</option><option value="BUG_REPORT">Laporan Bug</option></select></label>
+<label>Status<select name="status"><option value="">Semua status</option><option value="NEW">Baru</option><option value="REVIEWED">Sudah Ditinjau</option><option value="FOLLOWED_UP">Ditindaklanjuti</option></select></label>
+<label>Rating<select name="rating"><option value="">Semua rating</option><option value="5">5 Bintang</option><option value="4">4 Bintang</option><option value="3">3 Bintang</option><option value="2">2 Bintang</option><option value="1">1 Bintang</option></select></label>
+<label>Cari kata kunci<input name="q" type="search" placeholder="Nama pengirim, komentar, atau perangkat"></label>
+<button type="submit">Terapkan filter</button>
+</form>
+<p id="feedback-count" class="muted" aria-live="polite"></p>
+<div class="table-wrap"><table><thead><tr><th>ID / Waktu</th><th>Pengirim / Perangkat</th><th>Kategori &amp; Skor</th><th>Fitur Favorit &amp; Esai</th><th>Status &amp; Tindak Lanjut</th></tr></thead><tbody id="feedback-rows"></tbody></table></div>
+<div id="feedback-pagination" class="actions" hidden><button type="button" id="feedback-prev" class="quiet">Sebelumnya</button><span id="feedback-page" class="muted" aria-live="polite"></span><button type="button" id="feedback-next" class="quiet">Berikutnya</button></div>
+</section>
 <section id="tab-curation" class="panel" hidden>
 <h2>Direktori publik</h2><p class="muted">Tambahkan sumber resmi dan tanggal pemeriksaan untuk setiap entri.</p>
 <div class="filters">
@@ -100,7 +121,7 @@
 </form>
 <div class="table-wrap"><table><thead><tr><th>Waktu</th><th>Aktor</th><th>Aksi / target</th><th>Alasan</th></tr></thead><tbody id="audit-rows"></tbody></table></div>
 <div class="actions"><button type="button" id="audit-prev" class="quiet" hidden>Sebelumnya</button><span id="audit-page" class="muted" aria-live="polite"></span><button type="button" id="audit-next" class="quiet" hidden>Berikutnya</button></div>
-<hr><h3>Unduh rekap</h3><form id="export-form" class="filters"><label>Dataset<select name="dataset"><option value="phone_tags">Reputasi nomor</option><option value="verified_numbers">Nomor resmi</option><option value="moderation_cases">Kasus moderasi</option><option value="contact_tags_summary">Ringkasan tag kontak (anonim)</option></select></label><label>Format<select name="format"><option value="json">JSON</option><option value="csv">CSV</option></select></label><button type="submit">Unduh rekap</button></form><p class="muted">Ekspor menggunakan field terkurasi tanpa identitas pelapor atau token sesi, dan dicatat pada log audit.</p>
+<hr><h3>Unduh rekap</h3><form id="export-form" class="filters"><label>Dataset<select name="dataset"><option value="phone_tags">Reputasi nomor</option><option value="verified_numbers">Nomor resmi</option><option value="moderation_cases">Kasus moderasi</option><option value="contact_tags_summary">Ringkasan tag kontak (anonim)</option><option value="user_feedback">Feedback pengguna</option></select></label><label>Format<select name="format"><option value="json">JSON</option><option value="csv">CSV</option></select></label><button type="submit">Unduh rekap</button></form><p class="muted">Ekspor menggunakan field terkurasi tanpa identitas pelapor atau token sesi, dan dicatat pada log audit.</p>
 </section>
 <section id="tab-staff" class="panel" hidden>
 <div data-admin>

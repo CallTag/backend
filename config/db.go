@@ -118,6 +118,7 @@ func ResetMemoryForTest() {
 	memSyncCounter = 10
 	memContactTags = make(map[string]map[string]model.ContactTag)
 	memContactSuppressions = make(map[string]model.ContactTagSuppression)
+	resetFeedbackMemoryLocked()
 	ResetModerationMemoryLocked()
 	memMu.Unlock()
 
@@ -375,6 +376,11 @@ func EnsureIndexesAndSeed(ctx context.Context) error {
 
 	// 9. Index ContactTags & ContactTagSuppressions
 	if err := ensureContactSyncIndexes(ctx); err != nil {
+		return err
+	}
+
+	// 10. Index UserFeedback
+	if err := ensureFeedbackIndexes(ctx); err != nil {
 		return err
 	}
 
@@ -2048,6 +2054,9 @@ func RequestAccountDeletion(ctx context.Context, userID string, tokenVersion int
 		if _, err := DeleteUserContacts(ctx, userID); err != nil {
 			return err
 		}
+		if err := AnonymizeUserFeedback(ctx, userID); err != nil {
+			return err
+		}
 		_, err = uCol.UpdateOne(ctx, bson.M{"_id": objID}, bson.M{"$unset": bson.M{"deletion_token_version": ""}})
 		return err
 	}
@@ -2117,6 +2126,7 @@ func RequestAccountDeletion(ctx context.Context, userID string, tokenVersion int
 		}
 	}
 	deleteUserContactsMemLocked(userID, now)
+	anonymizeFeedbackMemLocked(userID, now)
 
 	return nil
 }
