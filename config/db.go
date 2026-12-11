@@ -69,16 +69,16 @@ func InitDatabase() {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	defer cancel()
+	connectCtx, connectCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer connectCancel()
 
 	clientOpts := options.Client().ApplyURI(uri)
-	client, err := mongo.Connect(ctx, clientOpts)
+	client, err := mongo.Connect(connectCtx, clientOpts)
 	if err != nil {
 		log.Fatalf("[config/db] Gagal menyiapkan koneksi MongoDB. Periksa konfigurasi URI (APP_ENV=%s).", GetAppEnv())
 	}
 
-	if err := client.Ping(ctx, nil); err != nil {
+	if err := client.Ping(connectCtx, nil); err != nil {
 		log.Fatalf("[config/db] Ping MongoDB gagal. Periksa akses database dan kredensial (APP_ENV=%s).", GetAppEnv())
 	}
 
@@ -87,7 +87,9 @@ func InitDatabase() {
 	MongoConnected = true
 	log.Printf("[config/db] Terhubung ke MongoDB database: %s (APP_ENV=%s)\n", GetDBName(), GetAppEnv())
 
-	if err := EnsureIndexesAndSeed(ctx); err != nil {
+	seedCtx, seedCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer seedCancel()
+	if err := EnsureIndexesAndSeed(seedCtx); err != nil {
 		log.Fatalf("[config/db] Gagal menyiapkan index atau seed MongoDB (APP_ENV=%s): %v", GetAppEnv(), err)
 	}
 	StartReportReviewBackfill(MongoDB, reportBackfillStartupTimeout)

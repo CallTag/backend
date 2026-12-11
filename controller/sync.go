@@ -123,15 +123,20 @@ func GetPublicStats(w http.ResponseWriter, r *http.Request) {
 	helper.WriteSuccess(w, http.StatusOK, "Statistik agregat publik berhasil diambil", stats)
 }
 
-// HealthCheck menangani GET /health dan GET /healthz untuk pemeriksaan liveness server (T-107).
+// HealthCheck menangani GET dan HEAD /health dan /healthz untuk pemeriksaan liveness server (T-107).
 func HealthCheck(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodOptions {
 		helper.SetCORS(w)
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	if r.Method != http.MethodGet {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		helper.WriteError(w, http.StatusMethodNotAllowed, "Metode HTTP tidak diizinkan, gunakan GET")
+		return
+	}
+	if r.Method == http.MethodHead {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
 		return
 	}
 	mode := "in-memory-seeded"
@@ -147,30 +152,41 @@ func HealthCheck(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// HealthzCheck adalah alias liveness probe GET /healthz (T-107).
+// HealthzCheck adalah alias liveness probe GET/HEAD /healthz (T-107).
 func HealthzCheck(w http.ResponseWriter, r *http.Request) {
 	HealthCheck(w, r)
 }
 
-// ReadyzCheck menangani GET /readyz untuk memeriksa kesiapan koneksi MongoDB berbatas waktu (T-107).
+// ReadyzCheck menangani GET dan HEAD /readyz untuk memeriksa kesiapan koneksi MongoDB berbatas waktu (T-107).
 func ReadyzCheck(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodOptions {
 		helper.SetCORS(w)
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	if r.Method != http.MethodGet {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		helper.WriteError(w, http.StatusMethodNotAllowed, "Metode HTTP tidak diizinkan, gunakan GET")
 		return
 	}
 
 	if err := config.PingDatabase(r.Context()); err != nil {
+		if r.Method == http.MethodHead {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		helper.WriteJSON(w, http.StatusServiceUnavailable, false, "Layanan belum siap: koneksi database gagal ("+err.Error()+")", map[string]interface{}{
 			"service":  "calltag-backend-gocroot",
 			"status":   "not_ready",
 			"database": config.GetDBName(),
 			"app_env":  config.GetAppEnv(),
 		})
+		return
+	}
+
+	if r.Method == http.MethodHead {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
 		return
 	}
 

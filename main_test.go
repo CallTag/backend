@@ -504,15 +504,21 @@ func TestT12_DisputePersistenceAndReadback(t *testing.T) {
 func TestT20_ReadinessProbeAndProdStrict(t *testing.T) {
 	config.ResetMemoryForTest()
 
-	// 1. /healthz selalu 200
+	// 1. /healthz selalu 200 (GET & HEAD)
 	reqHz := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	recHz := httptest.NewRecorder()
 	route.URL(recHz, reqHz)
 	if recHz.Code != http.StatusOK {
 		t.Fatalf("GET /healthz gagal: status %d", recHz.Code)
 	}
+	reqHzHead := httptest.NewRequest(http.MethodHead, "/healthz", nil)
+	recHzHead := httptest.NewRecorder()
+	route.URL(recHzHead, reqHzHead)
+	if recHzHead.Code != http.StatusOK || recHzHead.Body.Len() != 0 {
+		t.Fatalf("HEAD /healthz gagal: status %d, body len %d", recHzHead.Code, recHzHead.Body.Len())
+	}
 
-	// 2. Mode dev in-memory /readyz -> 200
+	// 2. Mode dev in-memory /readyz -> 200 (GET & HEAD)
 	t.Setenv("APP_ENV", "dev")
 	t.Setenv("MONGOSTRING", "")
 	t.Setenv("MONGODB_URI", "")
@@ -522,14 +528,26 @@ func TestT20_ReadinessProbeAndProdStrict(t *testing.T) {
 	if recRzDev.Code != http.StatusOK {
 		t.Fatalf("GET /readyz dev in-memory gagal: status %d, body: %s", recRzDev.Code, recRzDev.Body.String())
 	}
+	reqRzDevHead := httptest.NewRequest(http.MethodHead, "/readyz", nil)
+	recRzDevHead := httptest.NewRecorder()
+	route.URL(recRzDevHead, reqRzDevHead)
+	if recRzDevHead.Code != http.StatusOK || recRzDevHead.Body.Len() != 0 {
+		t.Fatalf("HEAD /readyz dev in-memory gagal: status %d, body len %d", recRzDevHead.Code, recRzDevHead.Body.Len())
+	}
 
-	// 3. Mode prod tanpa MongoDB tersambung -> /readyz wajib 503
+	// 3. Mode prod tanpa MongoDB tersambung -> /readyz wajib 503 (GET & HEAD)
 	t.Setenv("APP_ENV", "prod")
 	reqRzProd := httptest.NewRequest(http.MethodGet, "/readyz", nil)
 	recRzProd := httptest.NewRecorder()
 	route.URL(recRzProd, reqRzProd)
 	if recRzProd.Code != http.StatusServiceUnavailable {
 		t.Fatalf("Expected 503 pada /readyz saat prod tanpa MongoDB, got %d (%s)", recRzProd.Code, recRzProd.Body.String())
+	}
+	reqRzProdHead := httptest.NewRequest(http.MethodHead, "/readyz", nil)
+	recRzProdHead := httptest.NewRecorder()
+	route.URL(recRzProdHead, reqRzProdHead)
+	if recRzProdHead.Code != http.StatusServiceUnavailable || recRzProdHead.Body.Len() != 0 {
+		t.Fatalf("Expected 503 kosong pada HEAD /readyz saat prod tanpa MongoDB, got %d (len=%d)", recRzProdHead.Code, recRzProdHead.Body.Len())
 	}
 
 	// 4. Validasi config prod fail-closed bila secret pendek/kosong
