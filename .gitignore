@@ -27,6 +27,17 @@ go.work.sum
 
 # env file
 .env
+.env.*
+!.env.example
+
+# Local private notes & secrets (never commit)
+*.pem
+*.key
+*.p12
+*.b64
+*.local.md
+*.private.md
+*secret*.md
 
 # Editor/IDE
 # .idea/
