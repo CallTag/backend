@@ -38,7 +38,7 @@ var (
 		"ANTI_UNSAVED_CALL": "Pelindung Nomor Tidak Dikenal",
 		"FOCUS_MODE":       "Mode Fokus / Jam Sibuk",
 		"PASTE_CHECK":      "Cek Nomor dari Clipboard",
-		"EMERGENCY_CAMPUS": "Direktori Darurat & Kampus",
+		"EMERGENCY_CAMPUS": "Direktori Darurat & Nomor Resmi",
 		"CALLER_ID":        "Overlay Caller ID Realtime",
 	}
 

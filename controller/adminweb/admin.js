@@ -161,7 +161,7 @@ async function loadCases(offset = caseOffset, filters = caseFilters) {
     ['total_users', 'Pengguna terdaftar'],
     ['contact_sync_users', 'Aktif sinkron kontak'],
     ['unique_contact_phones', 'Nomor bertag kontak'],
-    ['active_verified_count', 'Nomor resmi & kampus']
+    ['active_verified_count', 'Nomor resmi aktif']
   ];
   $('#metrics').replaceChildren(...metrics.map(([key, label, type]) => {
     const card = node(type ? 'button' : 'div', undefined, type ? 'metric quiet' : 'metric');
@@ -1180,7 +1180,7 @@ const feedbackFeatureLabels = {
   ANTI_UNSAVED_CALL: 'Anti Nomor Asing',
   FOCUS_MODE: 'Mode Fokus',
   PASTE_CHECK: 'Cek Clipboard',
-  EMERGENCY_CAMPUS: 'Darurat & Kampus',
+  EMERGENCY_CAMPUS: 'Darurat & Nomor Resmi',
   CALLER_ID: 'Overlay Caller ID'
 };
 
