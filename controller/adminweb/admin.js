@@ -46,6 +46,7 @@ function tab(name) { document.querySelectorAll('[id^="tab-"]').forEach(el => { e
 function setSession(session) {
   state.id = session?.id || ''; state.csrf = session?.csrf_token || ''; state.role = session?.role || '';
   $('#login-panel').hidden = !!session; $('#workspace').hidden = !session; $('#logout').hidden = !session;
+  $('#identity').hidden = !session;
   $('#identity').textContent = session ? `@${session.username || ''} · ${session.role}` : '';
   document.querySelectorAll('[data-admin]').forEach(el => { el.hidden = state.role !== 'ADMIN'; });
   if (state.role !== 'ADMIN') {
@@ -120,7 +121,9 @@ $('#case-next').addEventListener('click', () => action(null, () => loadCases(cas
 const caseTypes = { DISPUTE: 'Sanggahan', REPORT_REVIEW: 'Laporan' };
 function caseTypeLabel(item) { return item.danger_review ? 'Verifikasi bahaya' : (caseTypes[item.type] || item.type); }
 const caseStatuses = { OPEN: 'Baru', UNDER_REVIEW: 'Ditinjau', NEEDS_INFO: 'Pemeriksaan lanjutan', PROCESSING: 'Diproses', ACCEPTED: 'Diterima', REJECTED: 'Ditolak' };
+const caseStatusTiers = { OPEN: 'tier-neutral', UNDER_REVIEW: 'tier-suspicious', NEEDS_INFO: 'tier-spam', PROCESSING: 'tier-suspicious', ACCEPTED: 'tier-clean', REJECTED: 'tier-danger' };
 const reportStatuses = { VALIDATED: 'Tercatat', PENDING_MOD: 'Menunggu moderasi', REJECTED: 'Ditolak' };
+const reportStatusTiers = { VALIDATED: 'tier-clean', PENDING_MOD: 'tier-suspicious', REJECTED: 'tier-danger' };
 const activeStatuses = new Set(['OPEN', 'UNDER_REVIEW', 'NEEDS_INFO', 'PROCESSING']);
 function deadlineLabel(deadline, now) {
   const timestamp = Date.parse(deadline);
@@ -200,8 +203,10 @@ async function loadCases(offset = caseOffset, filters = caseFilters) {
       review.addEventListener('click', () => action(review, () => openCase(report.review_case_id)));
       control.append(review);
     }
+    const statusCell = node('td');
+    statusCell.append(node('span', reportStatuses[report.status] || report.status, `ct-badge ${reportStatusTiers[report.status] || 'tier-neutral'}`));
     row.append(node('td', report.phone_e164), node('td', report.custom_tag || report.category_code),
-      node('td', reportStatuses[report.status] || report.status), node('td', date(report.created_at)), control);
+      statusCell, node('td', date(report.created_at)), control);
     return row;
   });
   if (!reportRows.length) { const row = node('tr'); const cell = node('td', 'Belum ada laporan dalam 24 jam terakhir.'); cell.colSpan = 5; row.append(cell); reportRows.push(row); }
@@ -223,7 +228,7 @@ async function loadCases(offset = caseOffset, filters = caseFilters) {
       if (deadline) timing.append(deadline);
     }
     const cell = node('td');
-    cell.append(node('span', caseStatuses[item.status] || item.status, 'case-status'));
+    cell.append(node('span', caseStatuses[item.status] || item.status, `case-status ${caseStatusTiers[item.status] || 'tier-neutral'}`));
     row.append(target, node('td', caseTypeLabel(item)), cell, timing, control); return row;
   });
   if (!rows.length) { const row = node('tr'); const cell = node('td', 'Tidak ada kasus untuk filter ini.'); cell.colSpan = 5; row.append(cell); rows.push(row); }
@@ -452,6 +457,7 @@ $('#decision-form').addEventListener('submit', event => {
 });
 
 const reputationLabels = { CLEAN: 'Bersih', SUSPICIOUS: 'Mencurigakan', SPAM: 'Spam', DANGER_SCAM: 'Bahaya penipuan' };
+const reputationTiers = { CLEAN: 'tier-clean', SUSPICIOUS: 'tier-suspicious', SPAM: 'tier-spam', DANGER_SCAM: 'tier-danger' };
 function maskedPhone(value) {
   return value.length > 8 ? value.slice(0, 5) + '••••' + value.slice(-4) : value;
 }
@@ -484,10 +490,16 @@ async function loadNumbers(offset = state.numberOffset, search = state.numberQue
     const contactLabel = entry.contact_tags_suppressed
       ? 'Dikunci'
       : (entry.contact_tag_count > 0 ? `${entry.contact_tag_count} penyimpan` : '—');
+    const repCell = node('td');
+    if (entry.reputation_level && reputationLabels[entry.reputation_level]) {
+      repCell.append(node('span', reputationLabels[entry.reputation_level], `ct-badge ${reputationTiers[entry.reputation_level] || 'tier-neutral'}`));
+    } else {
+      repCell.textContent = '—';
+    }
     row.append(
       node('td', maskedPhone(entry.phone_e164)),
       node('td', label || '—'),
-      node('td', reputationLabels[entry.reputation_level] || '—'),
+      repCell,
       node('td', entry.total_reports ?? 0),
       node('td', contactLabel),
       actions
@@ -1124,10 +1136,14 @@ async function loadStaff() {
     });
     wrap.append(roleBtn, toggleBtn, totpBtn);
     acts.append(wrap);
+    const roleCell = node('td');
+    roleCell.append(node('span', member.role, `ct-badge ${member.role === 'ADMIN' ? 'tier-clean' : 'tier-neutral'}`));
+    const activeCell = node('td');
+    activeCell.append(node('span', member.active ? 'Aktif' : 'Nonaktif', `ct-badge ${member.active ? 'tier-clean' : 'tier-danger'}`));
     row.append(
       node('td', '@' + member.username + (member.id === state.id ? ' (Anda)' : '')),
-      node('td', member.role),
-      node('td', member.active ? 'Aktif' : 'Nonaktif'),
+      roleCell,
+      activeCell,
       acts
     );
     return row;
