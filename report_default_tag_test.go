@@ -81,3 +81,50 @@ func TestReportEmptyCustomTagFallbackForAllScamCategories(t *testing.T) {
 		}
 	}
 }
+
+func TestReportCustomTagRuneBoundary(t *testing.T) {
+	t.Setenv("APP_ENV", "dev")
+	t.Setenv("MONGOSTRING", "")
+	t.Setenv("MONGODB_URI", "")
+	config.ResetMemoryForTest()
+
+	token := registerInstallIDForTest(t, "rune-boundary-install", "Tester")
+
+	// 40 rune UTF-8 multibyte harus diterima, sedangkan 41 rune wajib ditolak 400.
+	validTag := strings.Repeat("é", 40)
+	okPayload, _ := json.Marshal(map[string]string{
+		"phone":         "081900002001",
+		"category_code": string(model.CategoryAPKSniffing),
+		"custom_tag":    validTag,
+		"comment":       "Batas tepat 40 rune",
+		"call_type":     "CELLULAR_CALL",
+	})
+	reqOK := httptest.NewRequest(http.MethodPost, "/api/v1/reports", bytes.NewReader(okPayload))
+	reqOK.Header.Set("Content-Type", "application/json")
+	reqOK.Header.Set("Authorization", "Bearer "+token)
+	reqOK.Header.Set("Idempotency-Key", "rune-boundary-40")
+	recOK := httptest.NewRecorder()
+	route.URL(recOK, reqOK)
+	if recOK.Code != http.StatusCreated {
+		t.Fatalf("expected 201 untuk 40 rune custom_tag, got %d: %s", recOK.Code, recOK.Body.String())
+	}
+
+	tooLongTag := strings.Repeat("é", 41)
+	badPayload, _ := json.Marshal(map[string]string{
+		"phone":         "081900002002",
+		"category_code": string(model.CategoryAPKSniffing),
+		"custom_tag":    tooLongTag,
+		"comment":       "Melebihi batas 40 rune",
+		"call_type":     "CELLULAR_CALL",
+	})
+	reqBad := httptest.NewRequest(http.MethodPost, "/api/v1/reports", bytes.NewReader(badPayload))
+	reqBad.Header.Set("Content-Type", "application/json")
+	reqBad.Header.Set("Authorization", "Bearer "+token)
+	reqBad.Header.Set("Idempotency-Key", "rune-boundary-41")
+	recBad := httptest.NewRecorder()
+	route.URL(recBad, reqBad)
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 untuk 41 rune custom_tag, got %d: %s", recBad.Code, recBad.Body.String())
+	}
+}
+
