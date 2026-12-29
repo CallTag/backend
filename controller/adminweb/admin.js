@@ -4,6 +4,50 @@ const casePageSize = 25;
 let caseOffset = 0;
 let caseFilters = 'status=ACTIVE';
 const state = { id: '', csrf: '', role: '', selectedCase: null, caseDetailRequest: 0, caseRequests: 0, records: [], curationKind: '', editingRecord: null, curationRequest: 0, numberOffset: 0, numberQuery: '', numberRequests: 0, numberDetailRequests: 0, staffRequests: 0, feedbackRequests: 0, feedbackOffset: 0, feedbackPageSize: 25, evidenceUrls: [] };
+const THEME_KEY = 'calltag_admin_theme';
+const tabMeta = {
+  cases: ['Antrean kasus', 'Target tinjauan: sanggahan 7 hari, laporan 3 hari.'],
+  numbers: ['Reputasi nomor', 'Telusuri reputasi komunitas, tag kontak, dan override resmi.'],
+  feedback: ['Feedback & evaluasi', 'Pantau rating, fitur favorit, dan tindak lanjut masukan pengguna.'],
+  curation: ['Direktori publik', 'Kelola nomor resmi, posko darurat, dan kanal pengaduan negara.'],
+  audit: ['Audit & ekspor', 'Jejak seluruh tindakan staf dan unduhan rekap terkurasi.'],
+  staff: ['Keamanan & staf', 'Kelola peran moderator/admin, TOTP, dan kata sandi akun.']
+};
+function applyTheme(theme) {
+  const next = theme === 'dark' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = next;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', next === 'dark' ? '#0C1113' : '#0F766E');
+  document.querySelectorAll('.theme-toggle').forEach(btn => {
+    btn.setAttribute('aria-pressed', String(next === 'dark'));
+    btn.textContent = next === 'dark' ? 'Mode terang' : 'Mode gelap';
+  });
+}
+function initTheme() {
+  let saved = '';
+  try { saved = localStorage.getItem(THEME_KEY) || ''; } catch {}
+  if (saved === 'dark' || saved === 'light') {
+    applyTheme(saved);
+  } else {
+    applyTheme(window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  }
+  document.querySelectorAll('.theme-toggle').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      applyTheme(next);
+      try { localStorage.setItem(THEME_KEY, next); } catch {}
+    });
+  });
+}
+initTheme();
+function setCaseDetailOpen(open, activeId = '') {
+  const detail = $('#case-detail');
+  if (detail) detail.hidden = !open;
+  $('#cases-split')?.classList.toggle('has-detail', Boolean(open));
+  document.querySelectorAll('#case-rows tr[data-case-id]').forEach(tr => {
+    tr.classList.toggle('is-selected', Boolean(open && activeId && tr.dataset.caseId === activeId));
+  });
+}
 let statusTimer = null;
 function revokeEvidenceUrls() {
   for (const url of state.evidenceUrls) URL.revokeObjectURL(url);
@@ -42,7 +86,15 @@ function calendarDate(value) {
   const d = new Date(value);
   return Number.isNaN(d.valueOf()) ? String(value) : d.toLocaleDateString('id-ID', { dateStyle: 'long', timeZone: 'UTC' });
 }
-function tab(name) { document.querySelectorAll('[id^="tab-"]').forEach(el => { el.hidden = el.id !== `tab-${name}`; }); document.querySelectorAll('[data-tab]').forEach(el => { if (el.dataset.tab === name) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current'); }); }
+function tab(name) {
+  document.querySelectorAll('[id^="tab-"]').forEach(el => { el.hidden = el.id !== `tab-${name}`; });
+  document.querySelectorAll('[data-tab]').forEach(el => { if (el.dataset.tab === name) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current'); });
+  const [title, subtitle] = tabMeta[name] || tabMeta.cases;
+  const titleEl = $('#page-title');
+  const subtitleEl = $('#page-subtitle');
+  if (titleEl) titleEl.textContent = title;
+  if (subtitleEl) subtitleEl.textContent = subtitle;
+}
 function setSession(session) {
   state.id = session?.id || ''; state.csrf = session?.csrf_token || ''; state.role = session?.role || '';
   $('#login-panel').hidden = !!session; $('#workspace').hidden = !session; $('#logout').hidden = !session;
@@ -94,7 +146,7 @@ function setSession(session) {
     state.feedbackOffset = 0;
     if ($('#evidence-lightbox').open) $('#evidence-lightbox').close();
   }
-  if (!session) { state.caseDetailRequest++; state.selectedCase = null; state.records = []; state.curationKind = ''; state.curationRequest++; closeEditor(); $('#case-detail').hidden = true; $('#case-rows').replaceChildren(); $('#audit-rows').replaceChildren(); $('#curation-list').replaceChildren(); $('#number-result').replaceChildren(); $('#number-result').hidden = true; $('#number-rows').replaceChildren(); state.numberRequests++; state.numberDetailRequests++; state.staffRequests++; tab('cases'); }
+  if (!session) { state.caseDetailRequest++; state.selectedCase = null; state.records = []; state.curationKind = ''; state.curationRequest++; closeEditor(); setCaseDetailOpen(false); $('#case-rows').replaceChildren(); $('#audit-rows').replaceChildren(); $('#curation-list').replaceChildren(); $('#number-result').replaceChildren(); $('#number-result').hidden = true; $('#number-rows').replaceChildren(); state.numberRequests++; state.numberDetailRequests++; state.staffRequests++; tab('cases'); }
 }
 async function restoreSession(load = true) {
   try { const res = await fetch('/api/v1/admin/auth/session', { credentials: 'same-origin', cache: 'no-store' }); if (!res.ok) { setSession(null); return; } const body = await res.json(); setSession(body.data); } catch { setSession(null); return; }
@@ -142,7 +194,7 @@ async function loadCases(offset = caseOffset, filters = caseFilters) {
   if (offset !== caseOffset || filters !== caseFilters) {
     state.caseDetailRequest++;
     state.selectedCase = null;
-    $('#case-detail').hidden = true;
+    setCaseDetailOpen(false);
   }
   const query = new URLSearchParams(filters);
   query.set('offset', offset);
@@ -217,8 +269,11 @@ async function loadCases(offset = caseOffset, filters = caseFilters) {
   $('#case-prev').disabled = offset === 0;
   $('#case-next').disabled = !hasNext;
   const now = Date.now();
+  const selectedKey = state.selectedCase ? (state.selectedCase.dispute_id || state.selectedCase.id) : '';
   const rows = cases.map(item => {
     const row = node('tr'); const key = item.dispute_id || item.id;
+    row.dataset.caseId = key;
+    if (selectedKey && key === selectedKey && !$('#case-detail').hidden) row.classList.add('is-selected');
     const target = node('td'); target.append(node('div', item.phone_e164), node('small', key));
     const control = node('td'); const button = node('button', 'Tinjau', 'quiet'); button.addEventListener('click', () => action(button, () => openCase(key))); control.append(button);
     const submitted = item.submitted_at || item.created_at;
@@ -238,7 +293,7 @@ async function openCase(id) {
   const request = ++state.caseDetailRequest;
   revokeEvidenceUrls();
   state.selectedCase = null;
-  $('#case-detail').hidden = true;
+  setCaseDetailOpen(false);
   $('#decision-conflict').hidden = true;
   $('#related-reports').replaceChildren();
   const data = await api('/cases/' + encodeURIComponent(id)); const item = data?.case || data;
@@ -324,9 +379,16 @@ async function openCase(id) {
   $('#reason-audience').textContent = item.type === 'DISPUTE'
     ? 'Pemohon dengan akses pelacakan dapat membaca alasan ini.'
     : 'Alasan ini disimpan dalam audit staf.';
-  $('#case-detail').hidden = false;
+  setCaseDetailOpen(true, item.dispute_id || item.id || id);
   $('#case-title').focus();
 }
+$('#close-case-detail').addEventListener('click', () => {
+  state.caseDetailRequest++;
+  state.selectedCase = null;
+  revokeEvidenceUrls();
+  setCaseDetailOpen(false);
+  $('#case-list-title').focus();
+});
 function openEvidenceLightbox(objectUrl, label, hash) {
   const dlg = $('#evidence-lightbox');
   $('#lightbox-title').textContent = label ? `Bukti · ${label}` : 'Pratinjau bukti gambar';
@@ -450,7 +512,7 @@ $('#decision-form').addEventListener('submit', event => {
       }
       throw err;
     }
-    if (state.selectedCase === current) $('#case-detail').hidden = true;
+    if (state.selectedCase === current) setCaseDetailOpen(false);
     await loadCases();
     status('Keputusan disimpan.');
   });

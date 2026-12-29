@@ -12,7 +12,7 @@ import (
 	"github.com/CallTag/backend/helper"
 )
 
-//go:embed adminweb/*
+//go:embed adminweb
 var adminAssets embed.FS
 
 // Respons staf tidak memakai kebijakan CORS publik milik endpoint aplikasi.
@@ -63,6 +63,27 @@ func AdminRoute(out http.ResponseWriter, r *http.Request) {
 			case "admin.css":
 				name = "adminweb/admin.css"
 				contentType = "text/css; charset=utf-8"
+			case "calltag-logo.png":
+				name = "adminweb/calltag-logo.png"
+				contentType = "image/png"
+			case "favicon.png":
+				name = "adminweb/favicon.png"
+				contentType = "image/png"
+			case "fonts/fonts.css":
+				name = "adminweb/fonts/fonts.css"
+				contentType = "text/css; charset=utf-8"
+			case "fonts/funnel-display-400-700.woff2":
+				name = "adminweb/fonts/funnel-display-400-700.woff2"
+				contentType = "font/woff2"
+			case "fonts/funnel-sans-400-600.woff2":
+				name = "adminweb/fonts/funnel-sans-400-600.woff2"
+				contentType = "font/woff2"
+			case "fonts/dm-mono-400.woff2":
+				name = "adminweb/fonts/dm-mono-400.woff2"
+				contentType = "font/woff2"
+			case "fonts/dm-mono-500.woff2":
+				name = "adminweb/fonts/dm-mono-500.woff2"
+				contentType = "font/woff2"
 			default:
 				http.NotFound(w, r)
 				return
